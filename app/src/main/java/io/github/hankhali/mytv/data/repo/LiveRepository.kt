@@ -1,5 +1,6 @@
 package io.github.hankhali.mytv.data.repo
 
+import io.github.hankhali.mytv.data.QuranChannel
 import io.github.hankhali.mytv.data.SearchText
 import io.github.hankhali.mytv.data.AppError
 import io.github.hankhali.mytv.data.api.EpgEntry
@@ -111,6 +112,15 @@ class LiveRepository(
     private fun brokenSince() = System.currentTimeMillis() - BROKEN_HIDE_MS
 
     suspend fun channel(profileId: Long, streamId: Long): LiveStreamEntity? = dao.stream(profileId, streamId)
+
+    /** The Quran channel to switch to when nobody's watching (the Saudi one if there is one), or null. */
+    suspend fun findQuranChannel(profileId: Long): LiveStreamEntity? {
+        val found = QuranChannel.lookups
+            .flatMap { dao.search(profileId, SearchText.likePattern(it), brokenSince(), 200) }
+            .distinctBy { it.streamId }
+            .sortedBy { it.sortOrder }
+        return QuranChannel.best(found) { it.name }
+    }
 
     /** Channels whose name has every typed word, best matches first. */
     suspend fun search(profileId: Long, query: String, limit: Int = VodRepository.SEARCH_LIMIT): List<LiveStreamEntity> {

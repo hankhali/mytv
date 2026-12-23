@@ -5,6 +5,8 @@ import io.github.hankhali.mytv.data.repo.FAVOURITES
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -88,6 +90,23 @@ fun LiveScreen(vm: LiveViewModel = appViewModel { c, handle -> LiveViewModel(c, 
         onStopOrDispose { vm.playback.onStop() }
     }
 
+    val idle = rememberIdleSwitch(vm, playback.channel, onSwitched = { fullscreen = true })
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { idle.swallow(it) }) {
+        LiveContent(vm, state, playback, player, nowOn, fullscreen, setFullscreen = { fullscreen = it })
+        IdleCard(idle)
+    }
+}
+
+@Composable
+private fun LiveContent(
+    vm: LiveViewModel,
+    state: LiveUiState,
+    playback: PlaybackState,
+    player: ExoPlayer?,
+    nowOn: Map<Long, EpgEntry?>,
+    fullscreen: Boolean,
+    setFullscreen: (Boolean) -> Unit,
+) {
     val exo = player
     if (fullscreen && exo != null && playback.channel != null) {
         LiveFullscreen(
@@ -96,7 +115,7 @@ fun LiveScreen(vm: LiveViewModel = appViewModel { c, handle -> LiveViewModel(c, 
             playback = playback,
             categories = state.categories.orEmpty(),
             nowOn = nowOn,
-            onExit = { fullscreen = false },
+            onExit = { setFullscreen(false) },
         )
         return
     }
@@ -127,7 +146,7 @@ fun LiveScreen(vm: LiveViewModel = appViewModel { c, handle -> LiveViewModel(c, 
             player = exo,
             nowOn = nowOn,
             vm = vm,
-            onFullscreen = { fullscreen = true },
+            onFullscreen = { setFullscreen(true) },
         )
     }
 }

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -72,6 +73,16 @@ class SettingsStore(context: Context) {
         store.edit { it[KEY_BUFFER] = size.name }
     }
 
+    /**
+     * Minutes without a button press before Live TV asks "Still watching?" and then switches to
+     * the Quran channel. 0 means off.
+     */
+    val idleMinutes: Flow<Int> = data.map { it[KEY_IDLE_MINUTES] ?: DEFAULT_IDLE_MINUTES }.distinctUntilChanged()
+
+    suspend fun setIdleMinutes(minutes: Int) {
+        store.edit { it[KEY_IDLE_MINUTES] = minutes }
+    }
+
     fun lastChannel(profileId: Long): Flow<LastChannel?> = data.map { p ->
         p[lastChannelKey(profileId)]?.let { LastChannel(it, p[lastCategoryKey(profileId)]) }
     }.distinctUntilChanged()
@@ -94,14 +105,20 @@ class SettingsStore(context: Context) {
         }
     }
 
-    private companion object {
-        val KEY_ACTIVE_PROFILE = longPreferencesKey("active_profile_id")
-        val KEY_WELCOME_SEEN = booleanPreferencesKey("welcome_seen")
-        val KEY_BUFFER = stringPreferencesKey("player_buffer")
-        val KEY_AUDIO_LANGUAGE = stringPreferencesKey("player_audio_language")
-        val KEY_SUBTITLE_LANGUAGE = stringPreferencesKey("player_subtitle_language")
+    companion object {
+        const val DEFAULT_IDLE_MINUTES = 120
 
-        fun lastChannelKey(profileId: Long) = longPreferencesKey("last_channel_$profileId")
-        fun lastCategoryKey(profileId: Long) = stringPreferencesKey("last_category_$profileId")
+        /** The choices in Settings, in the order OK cycles through them. 0 is off. */
+        val IDLE_CHOICES = listOf(30, 60, 120, 180, 240, 0)
+
+        private val KEY_IDLE_MINUTES = intPreferencesKey("idle_minutes")
+        private val KEY_ACTIVE_PROFILE = longPreferencesKey("active_profile_id")
+        private val KEY_WELCOME_SEEN = booleanPreferencesKey("welcome_seen")
+        private val KEY_BUFFER = stringPreferencesKey("player_buffer")
+        private val KEY_AUDIO_LANGUAGE = stringPreferencesKey("player_audio_language")
+        private val KEY_SUBTITLE_LANGUAGE = stringPreferencesKey("player_subtitle_language")
+
+        private fun lastChannelKey(profileId: Long) = longPreferencesKey("last_channel_$profileId")
+        private fun lastCategoryKey(profileId: Long) = stringPreferencesKey("last_category_$profileId")
     }
 }

@@ -34,6 +34,7 @@ CATEGORIES = [
     ("5", "Music"),
     ("6", "Documentaries"),
     ("7", "Lifestyle"),
+    ("8", "Religious"),
 ]
 
 # (name, category, logo colour or None)
@@ -61,6 +62,9 @@ CHANNELS = [
     ("Travel Life", "7", None),
     ("Kitchen Live", "7", (0xF2, 0x80, 0x5A)),
     ("Home & Garden", "7", None),
+    ("Quran Radio", "8", None),
+    ("KSA | Saudi Quran TV", "8", (0x1E, 0x8E, 0x5A)),
+    ("Sunnah TV", "8", None),
 ]
 
 SHOWS = {
@@ -71,6 +75,7 @@ SHOWS = {
     "5": ["Top 40 Countdown", "Non-stop Hits", "Acoustic Sessions", "80s Rewind", "Chill Mix", "Live Concert"],
     "6": ["Wild Coasts", "Ancient Cities", "Inside the Atom", "Rivers of Ice", "Night Animals", "Lost Empires"],
     "7": ["Weekend Kitchen", "Garden Makeover", "Hidden Places", "Quick Dinners", "Room Rescue", "City Breaks"],
+    "8": ["Recitation", "Tafsir", "Live from Makkah", "Recitation", "Duaa", "Live from Makkah"],
 }
 
 SLOT = 30 * 60  # every programme is 30 minutes

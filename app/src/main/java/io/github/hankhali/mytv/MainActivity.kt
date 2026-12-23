@@ -1,6 +1,7 @@
 package io.github.hankhali.mytv
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -9,6 +10,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.hankhali.mytv.ui.AppNav
 import io.github.hankhali.mytv.ui.theme.MyTvTheme
+import io.github.hankhali.mytv.util.UserActivity
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,5 +26,16 @@ class MainActivity : ComponentActivity() {
                 AppNav()
             }
         }
+    }
+
+    /** Every remote button counts as someone watching (see Live TV's "Still watching?"). */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        UserActivity.touch()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        UserActivity.touch()
     }
 }

@@ -218,6 +218,22 @@ class LiveViewModel(private val container: AppContainer, savedState: SavedStateH
 
     fun selectTrack(type: Int, option: TrackOption?) = playback.selectTrack(type, option)
 
+    /** The channel to switch to when nobody's watching. */
+    suspend fun idleChannel(): LiveStreamEntity? {
+        val profile = active.value ?: return null
+        return live.findQuranChannel(profile.id)
+    }
+
+    /** Nobody pressed a button for a long time: play [channel], with up/down moving through its category. */
+    fun playIdleChannel(channel: LiveStreamEntity) {
+        val profile = active.value ?: return
+        viewModelScope.launch {
+            val category = channel.categoryId ?: ALL_CATEGORIES
+            val list = live.channelsOnce(profile.id, category).ifEmpty { listOf(channel) }
+            playback.play(profile, channel, list, category)
+        }
+    }
+
     /** Asks for "what's on now" for a channel that came into view. */
     fun loadNowOn(streamId: Long) {
         val profile = active.value ?: return

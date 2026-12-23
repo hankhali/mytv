@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hankhali.mytv.BuildConfig
 import io.github.hankhali.mytv.data.prefs.BufferSize
+import io.github.hankhali.mytv.data.prefs.SettingsStore
 import io.github.hankhali.mytv.ui.appContainer
 import kotlinx.coroutines.launch
 import io.github.hankhali.mytv.ui.components.FocusCard
@@ -80,6 +82,27 @@ fun SettingsScreen(onAccounts: () -> Unit) {
                     scope.launch { container.settings.setBuffer(next) }
                 },
             )
+            val idleMinutes by container.settings.idleMinutes.collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_IDLE_MINUTES)
+            val quran by produceState<String?>(initialValue = null) {
+                val active = container.profiles.current()
+                value = active?.let { container.live.findQuranChannel(it.id)?.name } ?: ""
+            }
+            // Debug builds get a 2-minute choice, to try this out without waiting hours.
+            val choices = if (BuildConfig.DEBUG) listOf(2) + SettingsStore.IDLE_CHOICES else SettingsStore.IDLE_CHOICES
+            SettingRow(
+                icon = AppIcons.LiveTv,
+                title = "When nobody's watching: ${idleLabel(idleMinutes)}",
+                text = when {
+                    idleMinutes <= 0 -> "Off: Live TV stays on the same channel however long nobody presses a button."
+                    quran == "" -> "No Quran channel was found in your channel list, so Live TV will stay on the same channel."
+                    else -> "If no button is pressed for ${idleLabel(idleMinutes)} on Live TV, it asks \"Still watching?\" " +
+                        "and then switches to ${quran ?: "the Quran channel"}."
+                } + "  Press OK to change.",
+                onClick = {
+                    val next = choices[(choices.indexOf(idleMinutes) + 1) % choices.size]
+                    scope.launch { container.settings.setIdleMinutes(next) }
+                },
+            )
             SettingRow(
                 icon = AppIcons.Info,
                 title = "About mytv",
@@ -121,4 +144,11 @@ private fun SettingRow(icon: ImageVector, title: String, text: String, onClick: 
             }
         }
     }
+}
+
+private fun idleLabel(minutes: Int): String = when {
+    minutes <= 0 -> "Off"
+    minutes < 60 -> "$minutes minutes"
+    minutes == 60 -> "1 hour"
+    else -> "${minutes / 60} hours"
 }
