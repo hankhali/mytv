@@ -27,16 +27,25 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hankhali.mytv.BuildConfig
+import io.github.hankhali.mytv.data.prefs.BufferSize
+import io.github.hankhali.mytv.ui.appContainer
+import kotlinx.coroutines.launch
 import io.github.hankhali.mytv.ui.components.FocusCard
 import io.github.hankhali.mytv.ui.theme.AppIcons
 import io.github.hankhali.mytv.ui.theme.Brand
 import kotlinx.coroutines.delay
 
-/** Settings. More options (picture buffer, languages, clear saved lists) arrive in a later step. */
+/** Settings. More options (languages, clear saved lists) arrive in a later step. */
 @Composable
 fun SettingsScreen(onAccounts: () -> Unit) {
     val first = remember { FocusRequester() }
+    val container = appContainer()
+    val scope = rememberCoroutineScope()
+    val player by container.settings.playerSettings.collectAsStateWithLifecycle(initialValue = null)
     Column(
         Modifier
             .fillMaxSize()
@@ -57,6 +66,20 @@ fun SettingsScreen(onAccounts: () -> Unit) {
                 onClick = onAccounts,
                 modifier = Modifier.focusRequester(first),
             )
+            val buffer = player?.buffer ?: BufferSize.NORMAL
+            SettingRow(
+                icon = AppIcons.Wifi,
+                title = "Picture buffer: ${buffer.label}",
+                text = when (buffer) {
+                    BufferSize.SMALL -> "Starts fastest. Best on a strong, steady connection."
+                    BufferSize.NORMAL -> "A good balance for most homes."
+                    BufferSize.LARGE -> "Keeps more video ready, so a weak or patchy connection freezes less. Starts a bit slower."
+                } + "  Press OK to change.",
+                onClick = {
+                    val next = BufferSize.entries[(buffer.ordinal + 1) % BufferSize.entries.size]
+                    scope.launch { container.settings.setBuffer(next) }
+                },
+            )
             SettingRow(
                 icon = AppIcons.Info,
                 title = "About mytv",
@@ -66,7 +89,8 @@ fun SettingsScreen(onAccounts: () -> Unit) {
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            "Picture and sound options, languages and more are coming in a later update.",
+            "If channels keep freezing, try a Large buffer and, if you can, connect the TV box to the router " +
+                "with a network cable. Changes apply the next time you start watching.",
             style = MaterialTheme.typography.bodyMedium,
             color = Brand.TextMuted,
         )

@@ -6,6 +6,10 @@ import io.github.hankhali.mytv.data.AppError
 import io.github.hankhali.mytv.data.api.EpgEntry
 import io.github.hankhali.mytv.data.appCatching
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
+import io.github.hankhali.mytv.data.db.MediaItemEntity
+import io.github.hankhali.mytv.data.db.WatchProgressEntity
+import io.github.hankhali.mytv.data.repo.Section
+import io.github.hankhali.mytv.data.repo.VodRepository
 import io.github.hankhali.mytv.data.prefs.SettingsStore
 import io.github.hankhali.mytv.data.repo.ALL_CATEGORIES
 import io.github.hankhali.mytv.data.repo.ActiveProfile
@@ -25,6 +29,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** Movies and shows on Home: what you're watching, and what's new. */
+data class HomeMedia(
+    val continueItems: List<WatchProgressEntity> = emptyList(),
+    val newMovies: List<MediaItemEntity> = emptyList(),
+    val newSeries: List<MediaItemEntity> = emptyList(),
+)
+
 data class LastWatched(val channel: LiveStreamEntity, val categoryId: String)
 
 data class HomeState(
@@ -43,6 +54,7 @@ class HomeViewModel(
     private val profiles: ProfileRepository,
     private val live: LiveRepository,
     private val settings: SettingsStore,
+    private val vod: VodRepository,
 ) : ViewModel() {
 
     private val refreshing = MutableStateFlow(false)
@@ -73,6 +85,18 @@ class HomeViewModel(
             HomeState(p.profile, p.lastWatched, p.lastSync, r, e, a, now)
         }.stateIn<HomeState?>(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val media: StateFlow<HomeMedia> = profiles.active.flatMapLatest { active ->
+        if (active == null) {
+            flowOf(HomeMedia())
+        } else {
+            combine(
+                vod.continueWatching(active.id),
+                vod.recent(active.id, Section.MOVIES, HOME_ROW),
+                vod.recent(active.id, Section.SERIES, HOME_ROW),
+            ) { c, m, s -> HomeMedia(c, m, s) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeMedia())
+
     init {
         viewModelScope.launch {
             profilePart
@@ -99,6 +123,11 @@ class HomeViewModel(
         viewModelScope.launch {
             val active = profiles.current() ?: return@launch
             if (checkAccount) launch { checkAccount(active) }
+            // Movies and series in the background, for the rows below. Series always on app start.
+            launch {
+                appCatching { vod.refresh(active, Section.SERIES, force = checkAccount, maxAgeMs = VodRepository.MOVIES_MAX_AGE_MS) }
+                appCatching { vod.refresh(active, Section.MOVIES, maxAgeMs = VodRepository.MOVIES_MAX_AGE_MS) }
+            }
             refresh(active, force = false, maxAgeMs = maxAge)
         }
     }
@@ -118,6 +147,10 @@ class HomeViewModel(
         appCatching { live.refresh(active, force = force, maxAgeMs = maxAgeMs) }
             .onFailure { refreshError.value = it.message }
         refreshing.value = false
+    }
+
+    private companion object {
+        const val HOME_ROW = 20
     }
 
     private suspend fun checkAccount(active: ActiveProfile) {

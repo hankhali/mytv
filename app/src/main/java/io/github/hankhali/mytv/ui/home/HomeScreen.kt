@@ -40,7 +40,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import io.github.hankhali.mytv.data.db.MediaItemEntity
 import io.github.hankhali.mytv.ui.appViewModel
+import io.github.hankhali.mytv.ui.components.PosterCard
+import io.github.hankhali.mytv.ui.components.formatPosition
 import io.github.hankhali.mytv.ui.components.ChannelLogo
 import io.github.hankhali.mytv.ui.components.ConfirmDialog
 import io.github.hankhali.mytv.ui.components.FocusCard
@@ -74,14 +80,19 @@ class HomeActions(
     val onAccounts: () -> Unit,
     val onWatchChannel: (streamId: Long, categoryId: String) -> Unit,
     val onNoProfile: () -> Unit,
+    val onOpenMovie: (Long) -> Unit,
+    val onOpenShow: (Long) -> Unit,
+    val onResumeMovie: (Long) -> Unit,
+    val onResumeEpisode: (seriesId: Long, episodeId: Long) -> Unit,
 )
 
 @Composable
 fun HomeScreen(
     actions: HomeActions,
-    vm: HomeViewModel = appViewModel { c, _ -> HomeViewModel(c.profiles, c.live, c.settings) },
+    vm: HomeViewModel = appViewModel { c, _ -> HomeViewModel(c.profiles, c.live, c.settings, c.vod) },
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val media by vm.media.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
     var askExit by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
@@ -145,8 +156,8 @@ fun HomeScreen(
         Spacer(Modifier.height(22.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             BigTile("Live TV", "Channels and what's on now", AppIcons.LiveTv, Brand.LiveGradient, actions.onLive, Modifier.weight(1f).focusRequester(liveTile))
-            BigTile("Movies", "Coming in the next update", AppIcons.Movie, Brand.MoviesGradient, actions.onMovies, Modifier.weight(1f))
-            BigTile("Series", "Coming in the next update", AppIcons.Series, Brand.SeriesGradient, actions.onSeries, Modifier.weight(1f))
+            BigTile("Movies", "Newest at the top", AppIcons.Movie, Brand.MoviesGradient, actions.onMovies, Modifier.weight(1f))
+            BigTile("Series", "New episodes straight away", AppIcons.Series, Brand.SeriesGradient, actions.onSeries, Modifier.weight(1f))
         }
 
         Spacer(Modifier.height(20.dp))
@@ -162,22 +173,65 @@ fun HomeScreen(
         SectionTitle("Continue watching")
         Spacer(Modifier.height(12.dp))
         val watched = s.lastWatched
-        if (watched == null) {
+        if (watched == null && media.continueItems.isEmpty()) {
             EmptyRow(AppIcons.Play, "Nothing here yet. Channels, movies and episodes you watch will show up here.")
         } else {
-            ContinueChannelCard(
-                name = watched.channel.name,
-                logo = watched.channel.icon,
-                nowTitle = s.lastWatchedNow?.title,
-                progress = s.lastWatchedNow?.progress(rememberNow()),
-                onClick = { actions.onWatchChannel(watched.channel.streamId, watched.categoryId) },
-            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
+            ) {
+                if (watched != null) {
+                    item(key = "live") {
+                        ContinueChannelCard(
+                            name = watched.channel.name,
+                            logo = watched.channel.icon,
+                            nowTitle = s.lastWatchedNow?.title,
+                            progress = s.lastWatchedNow?.progress(rememberNow()),
+                            onClick = { actions.onWatchChannel(watched.channel.streamId, watched.categoryId) },
+                        )
+                    }
+                }
+                items(media.continueItems, key = { "${it.kind}:${it.itemId}" }) { p ->
+                    val show = p.seriesId
+                    PosterCard(
+                        title = p.title,
+                        poster = p.poster,
+                        progress = if (p.finished) null else p.fraction,
+                        caption = when {
+                            show == null -> "${formatPosition(p.durationMs - p.positionMs)} left"
+                            p.finished -> "Next episode"
+                            else -> "${formatPosition(p.durationMs - p.positionMs)} left"
+                        },
+                        onClick = {
+                            when {
+                                show == null -> actions.onResumeMovie(p.itemId)
+                                p.finished -> actions.onOpenShow(show)
+                                else -> actions.onResumeEpisode(show, p.itemId)
+                            }
+                        },
+                        modifier = Modifier.width(112.dp),
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(30.dp))
-        SectionTitle("Recently added")
+        SectionTitle("New movies")
         Spacer(Modifier.height(12.dp))
-        EmptyRow(AppIcons.Movie, "New movies and series from your provider will show up here, newest first.")
+        if (media.newMovies.isEmpty()) {
+            EmptyRow(AppIcons.Movie, if (profile.isPlaylist) "Sign in with your provider to get movies." else "New movies from your provider will show up here, newest first.")
+        } else {
+            PosterRow(media.newMovies) { actions.onOpenMovie(it.itemId) }
+        }
+
+        Spacer(Modifier.height(30.dp))
+        SectionTitle("Series with new episodes")
+        Spacer(Modifier.height(12.dp))
+        if (media.newSeries.isEmpty()) {
+            EmptyRow(AppIcons.Series, if (profile.isPlaylist) "Sign in with your provider to get series." else "Shows that just got new episodes will show up here, newest first.")
+        } else {
+            PosterRow(media.newSeries) { actions.onOpenShow(it.itemId) }
+        }
         Spacer(Modifier.height(20.dp))
     }
 
@@ -365,6 +419,24 @@ private fun ContinueChannelCard(name: String, logo: String?, nowTitle: String?, 
                     ProgressLine(progress, Modifier.fillMaxWidth())
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PosterRow(items: List<MediaItemEntity>, onClick: (MediaItemEntity) -> Unit) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
+    ) {
+        items(items, key = { it.itemId }) { item ->
+            PosterCard(
+                title = item.name,
+                poster = item.poster,
+                caption = item.added?.let { "Added ${formatDate(it)}" },
+                onClick = { onClick(item) },
+                modifier = Modifier.width(112.dp),
+            )
         }
     }
 }

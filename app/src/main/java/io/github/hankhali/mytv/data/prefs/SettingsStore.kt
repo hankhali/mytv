@@ -68,6 +68,10 @@ class SettingsStore(context: Context) {
         )
     }
 
+    suspend fun setBuffer(size: BufferSize) {
+        store.edit { it[KEY_BUFFER] = size.name }
+    }
+
     fun lastChannel(profileId: Long): Flow<LastChannel?> = data.map { p ->
         p[lastChannelKey(profileId)]?.let { LastChannel(it, p[lastCategoryKey(profileId)]) }
     }.distinctUntilChanged()

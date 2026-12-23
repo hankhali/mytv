@@ -80,6 +80,11 @@ sealed class AppError(message: String, val title: String) : Exception(message) {
         "Free channels not available",
     )
 
+    class NotFound : AppError(
+        "Your provider doesn't have this one any more. It may have been removed or replaced.",
+        "Not available",
+    )
+
     class Unknown : AppError("Something went wrong. Try again.", "Something's not right")
 }
 

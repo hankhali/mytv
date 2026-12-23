@@ -41,6 +41,7 @@ class ProfileRepository(
     private val api: XtreamApi,
     private val playlists: PlaylistApi,
     private val live: LiveRepository,
+    private val vod: VodRepository,
 ) {
     val profiles: Flow<List<ProfileEntity>> = dao.observeAll()
     val activeId: Flow<Long?> = settings.activeProfileId
@@ -189,6 +190,7 @@ class ProfileRepository(
         dao.delete(id)
         live.clearProfile(id)
         live.forgetFavourites(id)
+        vod.forget(id)
         settings.clearProfile(id)
         if (settings.activeProfileId.first() == id) {
             settings.setActiveProfileId(dao.getAll().firstOrNull()?.id)

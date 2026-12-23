@@ -34,8 +34,8 @@ data class ProfileEntity(
 }
 
 /**
- * Something the user saved to Favourites. [kind] is [KIND_LIVE] for now (movies and series later);
- * [itemId] is the provider's stream id, which stays the same when the lists are refreshed.
+ * Something the user saved to Favourites: a channel, movie or show ([kind]).
+ * [itemId] is the provider's id, which stays the same when the lists are refreshed.
  */
 @Entity(tableName = "favourites", primaryKeys = ["profileId", "kind", "itemId"])
 data class FavouriteEntity(
@@ -46,6 +46,38 @@ data class FavouriteEntity(
 ) {
     companion object {
         const val KIND_LIVE = "live"
+        const val KIND_MOVIE = "movie"
+        const val KIND_SERIES = "series"
+    }
+}
+
+/**
+ * How far into a movie or episode the viewer got. For episodes [seriesId], [season] and [episode]
+ * say where it belongs, so a show can continue from the right place.
+ */
+@Entity(tableName = "watch_progress", primaryKeys = ["profileId", "kind", "itemId"])
+data class WatchProgressEntity(
+    val profileId: Long,
+    /** [KIND_MOVIE] or [KIND_EPISODE]. */
+    val kind: String,
+    val itemId: Long,
+    val seriesId: Long?,
+    val season: Int?,
+    val episode: Int?,
+    val title: String,
+    val poster: String?,
+    val extension: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+    /** Watched to (nearly) the end. */
+    val finished: Boolean,
+    val updatedAt: Long,
+) {
+    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    companion object {
+        const val KIND_MOVIE = "movie"
+        const val KIND_EPISODE = "episode"
     }
 }
 
@@ -93,6 +125,41 @@ data class SyncStateEntity(
     val profileId: Long,
     val section: String,
     val lastSyncAt: Long,
+)
+
+/** Provider categories for movies and series. [section] is "movies" or "series". */
+@Entity(tableName = "media_categories", primaryKeys = ["profileId", "section", "categoryId"])
+data class MediaCategoryEntity(
+    val profileId: Long,
+    val section: String,
+    val categoryId: String,
+    val name: String,
+    val sortOrder: Int,
+)
+
+/**
+ * A movie or a show from the provider's list. [added] is when the movie was added, or for a show
+ * when it last changed (a new episode), which is what puts it at the top of "Recently updated".
+ */
+@Entity(
+    tableName = "media_items",
+    primaryKeys = ["profileId", "section", "itemId"],
+    indices = [Index(value = ["profileId", "section", "categoryId"]), Index(value = ["profileId", "section", "added"])],
+)
+data class MediaItemEntity(
+    val profileId: Long,
+    val section: String,
+    val itemId: Long,
+    val name: String,
+    val poster: String?,
+    val categoryId: String?,
+    val rating: Double?,
+    val added: Long?,
+    val extension: String?,
+    val plot: String?,
+    val genre: String?,
+    val year: String?,
+    val sortOrder: Int,
 )
 
 data class SyncCounts(val added: Int, val removed: Int, val total: Int)

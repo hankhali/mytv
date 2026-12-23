@@ -9,7 +9,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import io.github.hankhali.mytv.data.db.WatchProgressEntity
 import io.github.hankhali.mytv.data.repo.FAVOURITES
+import io.github.hankhali.mytv.data.repo.Section
 import io.github.hankhali.mytv.ui.comingsoon.ComingSoonScreen
 import io.github.hankhali.mytv.ui.comingsoon.Upcoming
 import io.github.hankhali.mytv.ui.home.HomeActions
@@ -19,6 +21,10 @@ import io.github.hankhali.mytv.ui.login.LoginScreen
 import io.github.hankhali.mytv.ui.profiles.ProfilesScreen
 import io.github.hankhali.mytv.ui.settings.SettingsScreen
 import io.github.hankhali.mytv.ui.start.StartScreen
+import io.github.hankhali.mytv.ui.vod.MediaBrowseScreen
+import io.github.hankhali.mytv.ui.vod.MovieDetailsScreen
+import io.github.hankhali.mytv.ui.vod.SeriesDetailsScreen
+import io.github.hankhali.mytv.ui.vod.VodPlayerScreen
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -29,6 +35,11 @@ object Routes {
     const val LIVE = "live?play={play}&categoryId={categoryId}"
     const val SETTINGS = "settings"
     const val COMING_SOON = "soon/{what}"
+    const val MOVIES = "movies"
+    const val SERIES = "series"
+    const val MOVIE = "movie/{id}"
+    const val SHOW = "show/{id}"
+    const val PLAY = "play/{kind}/{id}?seriesId={seriesId}&fromStart={fromStart}"
 
     fun login(profileId: Long? = null) = if (profileId == null) "login" else "login?profileId=$profileId"
     fun live(play: Long? = null, categoryId: String = "") = when {
@@ -37,6 +48,10 @@ object Routes {
         else -> "live"
     }
     fun comingSoon(what: Upcoming) = "soon/${what.name}"
+    fun movie(id: Long) = "movie/$id"
+    fun show(id: Long) = "show/$id"
+    fun playMovie(id: Long, fromStart: Boolean) = "play/${WatchProgressEntity.KIND_MOVIE}/$id?fromStart=$fromStart"
+    fun playEpisode(seriesId: Long, episodeId: Long) = "play/${WatchProgressEntity.KIND_EPISODE}/$episodeId?seriesId=$seriesId"
 }
 
 /** Goes to [route] and clears everything behind it, so Back from there leaves the app. */
@@ -88,8 +103,8 @@ fun AppNav() {
             HomeScreen(
                 HomeActions(
                     onLive = { nav.navigate(Routes.live()) },
-                    onMovies = { soon(Upcoming.MOVIES) },
-                    onSeries = { soon(Upcoming.SERIES) },
+                    onMovies = { nav.navigate(Routes.MOVIES) },
+                    onSeries = { nav.navigate(Routes.SERIES) },
                     onGuide = { soon(Upcoming.GUIDE) },
                     onCatchUp = { soon(Upcoming.CATCH_UP) },
                     onFavourites = { nav.navigate(Routes.live(categoryId = FAVOURITES)) },
@@ -98,6 +113,10 @@ fun AppNav() {
                     onAccounts = { nav.navigate(Routes.PROFILES) },
                     onWatchChannel = { id, category -> nav.navigate(Routes.live(id, category)) },
                     onNoProfile = { nav.resetTo(Routes.START) },
+                    onOpenMovie = { nav.navigate(Routes.movie(it)) },
+                    onOpenShow = { nav.navigate(Routes.show(it)) },
+                    onResumeMovie = { nav.navigate(Routes.playMovie(it, fromStart = false)) },
+                    onResumeEpisode = { show, episode -> nav.navigate(Routes.playEpisode(show, episode)) },
                 ),
             )
         }
@@ -110,6 +129,35 @@ fun AppNav() {
             ),
         ) {
             LiveScreen()
+        }
+
+        composable(Routes.MOVIES) {
+            MediaBrowseScreen(Section.MOVIES, onOpen = { nav.navigate(Routes.movie(it.itemId)) })
+        }
+
+        composable(Routes.SERIES) {
+            MediaBrowseScreen(Section.SERIES, onOpen = { nav.navigate(Routes.show(it.itemId)) })
+        }
+
+        composable(Routes.MOVIE, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+            MovieDetailsScreen(onPlay = { id, fromStart -> nav.navigate(Routes.playMovie(id, fromStart)) })
+        }
+
+        composable(Routes.SHOW, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+            SeriesDetailsScreen(onPlayEpisode = { seriesId, episodeId -> nav.navigate(Routes.playEpisode(seriesId, episodeId)) })
+        }
+
+        composable(
+            Routes.PLAY,
+            arguments = listOf(
+                navArgument("kind") { type = NavType.StringType },
+                navArgument("id") { type = NavType.LongType },
+                navArgument("seriesId") { type = NavType.LongType; defaultValue = -1L },
+                navArgument("fromStart") { type = NavType.BoolType; defaultValue = false },
+            ),
+        ) {
+            // Only leave once, even if the video ends and Back is pressed at the same moment.
+            VodPlayerScreen(onExit = { if (nav.currentDestination?.route == Routes.PLAY) nav.popBackStack() })
         }
 
         composable(Routes.SETTINGS) {

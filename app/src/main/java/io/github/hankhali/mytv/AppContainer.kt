@@ -11,6 +11,7 @@ import io.github.hankhali.mytv.data.playlist.PlaylistApi
 import io.github.hankhali.mytv.data.prefs.SettingsStore
 import io.github.hankhali.mytv.data.repo.LiveRepository
 import io.github.hankhali.mytv.data.repo.ProfileRepository
+import io.github.hankhali.mytv.data.repo.VodRepository
 import io.github.hankhali.mytv.data.security.CryptoManager
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -56,5 +57,6 @@ class AppContainer(context: Context) {
     val crypto = CryptoManager()
     val playlists = PlaylistApi(apiClient)
     val live = LiveRepository(api, playlists, cacheDb, userDb.favouriteDao())
-    val profiles = ProfileRepository(userDb.profileDao(), crypto, settings, api, playlists, live)
+    val vod = VodRepository(api, cacheDb, userDb.favouriteDao(), userDb.progressDao())
+    val profiles = ProfileRepository(userDb.profileDao(), crypto, settings, api, playlists, live, vod)
 }

@@ -75,6 +75,26 @@ SHOWS = {
 
 SLOT = 30 * 60  # every programme is 30 minutes
 
+VOD_CATEGORIES = [("11", "Action"), ("12", "Comedy"), ("13", "Family")]
+# (id, name, category, days since added, rating, colour or None)
+MOVIES = [
+    (5001, "The Last Heist (2024)", "11", 2, "7.1", (0xEB, 0x57, 0x57)),
+    (5002, "Summer in the City", "12", 40, "6.4", None),
+    (5003, "Rocket Family", "13", 1, "7.8", (0x56, 0xCC, 0xF2)),
+    (5004, "Midnight Express Train", "11", 120, "", (0x2F, 0x80, 0xED)),
+    (5005, "Ocean Deep", "13", 9, "8.2", (0x6F, 0xCF, 0x97)),
+    (5006, "Laugh Out Loud", "12", 0, "5.9", (0xF2, 0xC9, 0x4C)),
+    (5007, "Starlight", "11", 300, "6.8", None),
+]
+
+SERIES_CATEGORIES = [("21", "Drama"), ("22", "Kids")]
+# (id, name, category, hours since a new episode, colour, episodes per season)
+SERIES = [
+    (7001, "City Lights", "21", 3, (0xBB, 0x6B, 0xD9), [4, 3]),
+    (7002, "The Busy Bears", "22", 200, (0xF2, 0x99, 0x4A), [5]),
+    (7003, "Cold Case Files", "21", 30, None, [3, 3, 2]),
+]
+
 
 def png_logo(rgb, size=96):
     """A coloured ring with a dot in the middle, as a PNG, built without any image library."""
@@ -182,6 +202,34 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if url.path.startswith("/poster/"):
+            try:
+                pid = int(url.path.rsplit("/", 1)[1].split(".")[0])
+                rgb = {m[0]: m[5] for m in MOVIES}.get(pid) or {x[0]: x[4] for x in SERIES}.get(pid)
+            except ValueError:
+                rgb = None
+            if not rgb:
+                self.send_error(404)
+                return
+            body = png_logo(rgb, size=120)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if url.path.startswith(("/movie/", "/series/")):
+            parts = url.path.split("/")
+            if len(parts) < 5 or parts[2] != USER or parts[3] != PASSWORD:
+                self.send_error(403)
+                return
+            sid = int(parts[4].split(".")[0]) if parts[4].split(".")[0].isdigit() else 0
+            self.send_response(302)
+            self.send_header("Location", TEST_STREAMS[sid % len(TEST_STREAMS)])
+            self.end_headers()
+            return
+
         if url.path.startswith("/live/"):
             parts = url.path.split("/")
             if len(parts) < 5 or parts[2] != USER or parts[3] != PASSWORD:
@@ -234,8 +282,65 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 sid = 0
             self.send_json(short_epg(sid, int(q.get("limit", "4") or 4)))
-        elif action in ("get_vod_categories", "get_series_categories", "get_vod_streams", "get_series"):
-            self.send_json([])
+        elif action == "get_vod_categories":
+            self.send_json([{"category_id": c, "category_name": n, "parent_id": 0} for c, n in VOD_CATEGORIES])
+        elif action == "get_series_categories":
+            self.send_json([{"category_id": c, "category_name": n, "parent_id": 0} for c, n in SERIES_CATEGORIES])
+        elif action == "get_vod_streams":
+            now = int(time.time())
+            self.send_json([{
+                "num": i + 1, "name": name, "stream_type": "movie", "stream_id": mid,
+                "stream_icon": f"http://{host}/poster/{mid}.png" if rgb else "",
+                "rating": rating, "added": str(now - days * 86400), "category_id": cat,
+                # The test videos are HLS, so the fake says so; real providers mostly send mp4 or mkv.
+                "container_extension": "m3u8",
+            } for i, (mid, name, cat, days, rating, rgb) in enumerate(MOVIES)])
+        elif action == "get_vod_info":
+            mid = int(q.get("vod_id", "0") or 0)
+            m = next((x for x in MOVIES if x[0] == mid), None)
+            if not m:
+                self.send_json({"info": [], "movie_data": []})
+                return
+            self.send_json({
+                "info": {
+                    "movie_image": f"http://{host}/poster/{mid}.png" if m[5] else "",
+                    "plot": f"A made-up film called {m[1]}, for testing mytv. Nothing real here.",
+                    "genre": dict(VOD_CATEGORIES)[m[2]], "cast": "Sam Example, Alex Test",
+                    "director": "Jo Placeholder", "releasedate": "2023-05-01", "rating": m[4],
+                    "duration_secs": 634, "duration": "00:10:34", "backdrop_path": [],
+                },
+                "movie_data": {"stream_id": mid, "name": m[1], "container_extension": "m3u8"},
+            })
+        elif action == "get_series":
+            now = int(time.time())
+            self.send_json([{
+                "num": i + 1, "name": name, "series_id": sid,
+                "cover": f"http://{host}/poster/{sid}.png" if rgb else "",
+                "plot": f"{name} is a made-up show for testing.", "genre": dict(SERIES_CATEGORIES)[cat],
+                "releaseDate": "2021-09-01", "last_modified": str(now - hours * 3600),
+                "rating": "7.5", "category_id": cat,
+            } for i, (sid, name, cat, hours, rgb, seasons) in enumerate(SERIES)])
+        elif action == "get_series_info":
+            sid = int(q.get("series_id", "0") or 0)
+            x = next((v for v in SERIES if v[0] == sid), None)
+            if not x:
+                self.send_json({"info": [], "episodes": [], "seasons": []})
+                return
+            episodes = {}
+            for season, count in enumerate(x[5], start=1):
+                episodes[str(season)] = [{
+                    "id": str(sid * 100 + season * 10 + n), "episode_num": n,
+                    "title": f"{x[1]} - S{season:02d}E{n:02d} - Chapter {n}",
+                    "container_extension": "m3u8", "season": season,
+                    "info": {"plot": f"Episode {n} of season {season}.", "duration_secs": 634},
+                } for n in range(1, count + 1)]
+            self.send_json({
+                "seasons": [{"season_number": i + 1} for i in range(len(x[5]))],
+                "info": {"name": x[1], "cover": f"http://{host}/poster/{sid}.png" if x[4] else "",
+                         "plot": f"{x[1]} is a made-up show for testing.", "genre": dict(SERIES_CATEGORIES)[x[2]],
+                         "releaseDate": "2021-09-01", "rating": "7.5"},
+                "episodes": episodes,
+            })
         else:
             self.send_json({})
 

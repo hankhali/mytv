@@ -90,5 +90,13 @@ object StreamUrls {
     fun live(c: Credentials, streamId: Long, extension: String): String =
         "${c.server}/live/${segment(c.username)}/${segment(c.password)}/$streamId.$extension"
 
+    fun movie(c: Credentials, streamId: Long, extension: String?): String =
+        "${c.server}/movie/${segment(c.username)}/${segment(c.password)}/$streamId.${extension.orDefault()}"
+
+    fun episode(c: Credentials, episodeId: Long, extension: String?): String =
+        "${c.server}/series/${segment(c.username)}/${segment(c.password)}/$episodeId.${extension.orDefault()}"
+
+    private fun String?.orDefault(): String = this?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() } ?: "mp4"
+
     private fun segment(value: String): String = Uri.encode(value)
 }

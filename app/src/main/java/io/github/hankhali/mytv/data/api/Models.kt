@@ -35,3 +35,68 @@ data class EpgEntry(
     val start: Long,
     val end: Long,
 )
+
+/** A movie in the provider's list. */
+data class VodStream(
+    val streamId: Long,
+    val name: String,
+    val poster: String?,
+    val categoryId: String?,
+    val rating: Double?,
+    /** Epoch millis. */
+    val added: Long?,
+    val extension: String?,
+)
+
+/** A show in the provider's list. [lastModified] changes whenever the provider adds an episode. */
+data class SeriesItem(
+    val seriesId: Long,
+    val name: String,
+    val cover: String?,
+    val plot: String?,
+    val genre: String?,
+    val year: String?,
+    val rating: Double?,
+    /** Epoch millis. */
+    val lastModified: Long?,
+    val categoryId: String?,
+)
+
+data class MovieInfo(
+    val plot: String?,
+    val genre: String?,
+    val cast: String?,
+    val director: String?,
+    val year: String?,
+    val rating: Double?,
+    val durationSecs: Long?,
+    val poster: String?,
+    val backdrop: String?,
+    val extension: String?,
+)
+
+data class Episode(
+    val id: Long,
+    val season: Int,
+    val number: Int,
+    val title: String,
+    val extension: String?,
+    val plot: String?,
+    val durationSecs: Long?,
+    val image: String?,
+)
+
+data class SeriesInfo(
+    val name: String?,
+    val plot: String?,
+    val genre: String?,
+    val cast: String?,
+    val year: String?,
+    val rating: Double?,
+    val cover: String?,
+    val backdrop: String?,
+    /** Every episode, sorted by season then episode number. */
+    val episodes: List<Episode>,
+) {
+    val seasons: List<Int> get() = episodes.map { it.season }.distinct().sorted()
+}
