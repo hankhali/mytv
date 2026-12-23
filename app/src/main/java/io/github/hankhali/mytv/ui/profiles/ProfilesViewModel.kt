@@ -30,11 +30,15 @@ class ProfilesViewModel(private val repo: ProfileRepository) : ViewModel() {
             ProfileRow(
                 id = p.id,
                 name = p.name,
-                details = listOfNotNull(
-                    ServerUrl.displayHost(p.server),
-                    status,
-                    formatExpiry(p.expiresAt),
-                ).joinToString("  ·  "),
+                details = if (p.isPlaylist) {
+                    "Free channels  ·  no login needed"
+                } else {
+                    listOfNotNull(
+                        ServerUrl.displayHost(p.server),
+                        status,
+                        formatExpiry(p.expiresAt),
+                    ).joinToString("  ·  ")
+                },
                 active = p.id == activeId,
                 readable = repo.credentialsOf(p) != null,
             )

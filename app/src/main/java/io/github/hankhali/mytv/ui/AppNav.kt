@@ -11,6 +11,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.hankhali.mytv.ui.comingsoon.ComingSoonScreen
 import io.github.hankhali.mytv.ui.comingsoon.Upcoming
+import io.github.hankhali.mytv.ui.free.FreeChannelsScreen
 import io.github.hankhali.mytv.ui.home.HomeActions
 import io.github.hankhali.mytv.ui.home.HomeScreen
 import io.github.hankhali.mytv.ui.live.LiveScreen
@@ -30,6 +31,7 @@ object Routes {
     const val LIVE = "live?play={play}&categoryId={categoryId}"
     const val SETTINGS = "settings"
     const val COMING_SOON = "soon/{what}"
+    const val FREE = "free"
 
     fun login(profileId: Long? = null) = if (profileId == null) "login" else "login?profileId=$profileId"
     fun live(play: Long? = null, categoryId: String = "") =
@@ -57,10 +59,16 @@ fun AppNav() {
         }
 
         composable(Routes.WELCOME) {
-            WelcomeScreen(onStart = {
-                scope.launch { container.settings.setWelcomeSeen() }
-                nav.navigate(Routes.login())
-            })
+            WelcomeScreen(
+                onStart = {
+                    scope.launch { container.settings.setWelcomeSeen() }
+                    nav.navigate(Routes.login())
+                },
+                onFreeChannels = {
+                    scope.launch { container.settings.setWelcomeSeen() }
+                    nav.navigate(Routes.FREE)
+                },
+            )
         }
 
         composable(
@@ -71,12 +79,18 @@ fun AppNav() {
                 canCancel = nav.previousBackStackEntry != null,
                 onCancel = { nav.popBackStack() },
                 onSignedIn = { nav.resetTo(Routes.HOME) },
+                onFreeChannels = { nav.navigate(Routes.FREE) },
             )
+        }
+
+        composable(Routes.FREE) {
+            FreeChannelsScreen(onDone = { nav.resetTo(Routes.HOME) })
         }
 
         composable(Routes.PROFILES) {
             ProfilesScreen(
                 onAdd = { nav.navigate(Routes.login()) },
+                onAddFree = { nav.navigate(Routes.FREE) },
                 onSignInAgain = { id -> nav.navigate(Routes.login(id)) },
                 onSwitched = { nav.resetTo(Routes.HOME) },
             )

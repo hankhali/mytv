@@ -63,6 +63,8 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
     private var reconnects = 0
     private var stoppedInBackground = false
     private var zapJob: Job? = null
+    /** A free channel that failed; hidden once the person moves on, so the cursor isn't pulled away. */
+    private var pendingBroken: Pair<Long, Long>? = null
     private var epgJob: Job? = null
 
     private val listener = object : Player.Listener {
@@ -70,7 +72,14 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
             if (playbackState != Player.STATE_IDLE) {
                 _state.update { it.copy(buffering = playbackState == Player.STATE_BUFFERING) }
             }
-            if (playbackState == Player.STATE_READY) reconnects = 0
+            if (playbackState == Player.STATE_READY) {
+                reconnects = 0
+                val playing = _state.value.channel
+                val profile = active
+                if (playing?.url != null && profile != null) {
+                    scope.launch { appCatching { container.live.markWorking(profile.id, playing.streamId) } }
+                }
+            }
             // A live stream should never end; when it does the server dropped us, so reconnect.
             if (playbackState == Player.STATE_ENDED) reconnect()
         }
@@ -116,10 +125,21 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
         currentExt = extension
         if (extension == preferredExt) triedFallback = false
 
-        val item = MediaItem.Builder()
-            .setUri(StreamUrls.live(profile.credentials, channel.streamId, extension))
-            .setMimeType(if (extension == "m3u8") MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
-            .build()
+        commitBroken(except = channel.streamId)
+        val direct = channel.url
+        val item = if (direct != null) {
+            // A free-list channel: its own link. The player works out the format, except HLS links
+            // without ".m3u8" in them, which are rare enough to leave to the player's guess.
+            MediaItem.Builder()
+                .setUri(direct)
+                .apply { if (".m3u8" in direct.lowercase()) setMimeType(MimeTypes.APPLICATION_M3U8) }
+                .build()
+        } else {
+            MediaItem.Builder()
+                .setUri(StreamUrls.live(profile.credentials, channel.streamId, extension))
+                .setMimeType(if (extension == "m3u8") MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
+                .build()
+        }
         exo.setMediaItem(item)
         exo.prepare()
         exo.playWhenReady = true
@@ -188,6 +208,20 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
             exo.prepare()
             return
         }
+        val channel = _state.value.channel
+        val profile = active
+        if (channel?.url != null && profile != null) {
+            // Free links have no .ts/.m3u8 twin to fall back to. Hide this one so the list stays usable.
+            pendingBroken = profile.id to channel.streamId
+            _state.update {
+                it.copy(
+                    error = "This free channel isn't working right now, so we've hidden it from the list. " +
+                        "Press ▲ or ▼ for another channel.",
+                    buffering = false,
+                )
+            }
+            return
+        }
         if (!triedFallback) {
             triedFallback = true
             playCurrent(if (currentExt == "m3u8") "ts" else "m3u8")
@@ -237,7 +271,15 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
         }
     }
 
+    private fun commitBroken(except: Long? = null) {
+        val (profileId, streamId) = pendingBroken ?: return
+        if (streamId == except) return
+        pendingBroken = null
+        scope.launch { appCatching { container.live.markBroken(profileId, streamId) } }
+    }
+
     fun release() {
+        commitBroken()
         zapJob?.cancel()
         epgJob?.cancel()
         _player.value?.let {

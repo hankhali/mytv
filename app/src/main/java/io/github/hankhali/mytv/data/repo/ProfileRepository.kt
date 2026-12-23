@@ -8,6 +8,8 @@ import io.github.hankhali.mytv.data.api.ServerUrl
 import io.github.hankhali.mytv.data.api.XtreamApi
 import io.github.hankhali.mytv.data.db.ProfileDao
 import io.github.hankhali.mytv.data.db.ProfileEntity
+import io.github.hankhali.mytv.data.playlist.FreePack
+import io.github.hankhali.mytv.data.playlist.PlaylistApi
 import io.github.hankhali.mytv.data.prefs.SettingsStore
 import io.github.hankhali.mytv.data.security.CryptoManager
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +39,7 @@ class ProfileRepository(
     private val crypto: CryptoManager,
     private val settings: SettingsStore,
     private val api: XtreamApi,
+    private val playlists: PlaylistApi,
     private val live: LiveRepository,
 ) {
     val profiles: Flow<List<ProfileEntity>> = dao.observeAll()
@@ -136,6 +139,41 @@ class ProfileRepository(
         throw firstError ?: AppError.ServerUnreachable()
     }
 
+    /**
+     * Adds a ready-made free channel list (or switches to it if it's already there), downloads
+     * its channels and makes it the active "login". Nothing to type.
+     */
+    suspend fun addFreePack(pack: FreePack): Long = withContext(Dispatchers.IO) {
+        val channels = playlists.channels(pack.url)
+        val now = System.currentTimeMillis()
+        val existing = dao.getAll().firstOrNull { it.isPlaylist && it.server == pack.url }
+        val placeholder = crypto.encrypt("-") // free lists have no login; kept so the row reads like any other
+        val entity = ProfileEntity(
+            id = existing?.id ?: 0L,
+            name = existing?.name ?: pack.title,
+            server = pack.url,
+            usernameEnc = placeholder,
+            passwordEnc = placeholder,
+            status = null,
+            expiresAt = null,
+            maxConnections = null,
+            allowedFormats = "",
+            createdAt = existing?.createdAt ?: now,
+            lastUsedAt = now,
+            kind = ProfileEntity.KIND_PLAYLIST,
+        )
+        val id = if (existing != null) {
+            dao.update(entity)
+            existing.id
+        } else {
+            dao.insert(entity)
+        }
+        live.syncPlaylist(id, channels)
+        live.markSynced(id)
+        settings.setActiveProfileId(id)
+        id
+    }
+
     suspend fun switchTo(id: Long) {
         dao.touch(id, System.currentTimeMillis())
         settings.setActiveProfileId(id)
@@ -151,7 +189,8 @@ class ProfileRepository(
     }
 
     /** Re-reads expiry date and limits from the server. Throws when the account is no longer usable. */
-    suspend fun refreshAccount(active: ActiveProfile): AccountInfo {
+    suspend fun refreshAccount(active: ActiveProfile): AccountInfo? {
+        if (active.profile.isPlaylist) return null
         val info = try {
             api.authenticate(active.credentials)
         } catch (e: AppError.AccountExpired) {

@@ -75,6 +75,11 @@ sealed class AppError(message: String, val title: String) : Exception(message) {
         "Nothing new from your provider",
     )
 
+    class FreeListUnavailable : AppError(
+        "We couldn't get the free channel list right now. Check the internet and try again in a moment.",
+        "Free channels not available",
+    )
+
     class Unknown : AppError("Something went wrong. Try again.", "Something's not right")
 }
 

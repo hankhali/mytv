@@ -3,11 +3,15 @@ package io.github.hankhali.mytv.data.repo
 import io.github.hankhali.mytv.data.AppError
 import io.github.hankhali.mytv.data.api.EpgEntry
 import io.github.hankhali.mytv.data.api.XtreamApi
+import io.github.hankhali.mytv.data.db.BrokenStreamEntity
 import io.github.hankhali.mytv.data.db.CacheDatabase
 import io.github.hankhali.mytv.data.db.LiveCategoryEntity
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
 import io.github.hankhali.mytv.data.db.SyncCounts
 import io.github.hankhali.mytv.data.db.SyncStateEntity
+import io.github.hankhali.mytv.data.playlist.M3u
+import io.github.hankhali.mytv.data.playlist.M3uChannel
+import io.github.hankhali.mytv.data.playlist.PlaylistApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -22,7 +26,7 @@ const val ALL_CATEGORIES = "__all__"
  * Live TV data. Screens read the cache (fast) while [refresh] fetches from the server in the
  * background; the cache is never treated as final.
  */
-class LiveRepository(private val api: XtreamApi, db: CacheDatabase) {
+class LiveRepository(private val api: XtreamApi, private val playlists: PlaylistApi, db: CacheDatabase) {
     private val dao = db.liveDao()
     private val syncDao = db.syncDao()
     private val refreshLock = Mutex()
@@ -31,10 +35,27 @@ class LiveRepository(private val api: XtreamApi, db: CacheDatabase) {
     fun categories(profileId: Long): Flow<List<LiveCategoryEntity>> = dao.observeCategories(profileId)
 
     fun channels(profileId: Long, categoryId: String): Flow<List<LiveStreamEntity>> =
-        if (categoryId == ALL_CATEGORIES) dao.observeAllStreams(profileId) else dao.observeStreams(profileId, categoryId)
+        if (categoryId == ALL_CATEGORIES) {
+            dao.observeAllStreams(profileId, brokenSince())
+        } else {
+            dao.observeStreams(profileId, categoryId, brokenSince())
+        }
 
     suspend fun channelsOnce(profileId: Long, categoryId: String): List<LiveStreamEntity> =
-        if (categoryId == ALL_CATEGORIES) dao.allStreams(profileId) else dao.streams(profileId, categoryId)
+        if (categoryId == ALL_CATEGORIES) {
+            dao.allStreams(profileId, brokenSince())
+        } else {
+            dao.streams(profileId, categoryId, brokenSince())
+        }
+
+    /** A free-list channel that didn't play: hide it for a few days (free links often die). */
+    suspend fun markBroken(profileId: Long, streamId: Long) =
+        dao.markBroken(BrokenStreamEntity(profileId, streamId, System.currentTimeMillis()))
+
+    /** It played after all (for example after Retry): show it again. */
+    suspend fun markWorking(profileId: Long, streamId: Long) = dao.unmarkBroken(profileId, streamId)
+
+    private fun brokenSince() = System.currentTimeMillis() - BROKEN_HIDE_MS
 
     suspend fun channel(profileId: Long, streamId: Long): LiveStreamEntity? = dao.stream(profileId, streamId)
 
@@ -57,6 +78,12 @@ class LiveRepository(private val api: XtreamApi, db: CacheDatabase) {
             val profileId = active.id
             val last = syncDao.get(profileId, SECTION)
             if (!force && last != null && System.currentTimeMillis() - last < maxAgeMs) return@withLock null
+
+            if (active.profile.isPlaylist) {
+                val counts = syncPlaylist(profileId, playlists.channels(active.profile.server))
+                syncDao.set(SyncStateEntity(profileId, SECTION, System.currentTimeMillis()))
+                return@withLock counts
+            }
 
             val categories = api.liveCategories(active.credentials)
             val streams = api.liveStreams(active.credentials)
@@ -85,8 +112,62 @@ class LiveRepository(private val api: XtreamApi, db: CacheDatabase) {
         }
     }
 
-    /** Now/next for one channel. Kept in memory for a few minutes only. */
+    /** Saves a free list's channels, with categories in the order the list uses. */
+    suspend fun syncPlaylist(profileId: Long, channels: List<M3uChannel>): SyncCounts {
+        val groups = LinkedHashMap<String, Int>()
+        channels.forEach { groups.getOrPut(it.group) { groups.size + 1 } }
+        // The country this box is in goes to the top of the list.
+        val home = homeCountryNames()
+        groups.keys.firstOrNull { it.lowercase() in home }?.let { groups[it] = 0 }
+        val streams = LinkedHashMap<Long, LiveStreamEntity>()
+        channels.forEachIndexed { i, c ->
+            val id = M3u.idFor(c.group, c.url)
+            if (id !in streams) {
+                streams[id] = LiveStreamEntity(
+                    profileId = profileId,
+                    streamId = id,
+                    num = streams.size + 1,
+                    name = c.name,
+                    icon = c.logo,
+                    categoryId = c.group,
+                    epgChannelId = null,
+                    added = null,
+                    tvArchive = false,
+                    sortOrder = i,
+                    url = c.url,
+                )
+            }
+        }
+        return dao.sync(
+            profileId = profileId,
+            categories = groups.map { (name, order) -> LiveCategoryEntity(profileId, name, name, order) },
+            streams = streams.values.toList(),
+        )
+    }
+
+    /** Names lists may use for the country set in the box's time zone, lower case. Empty if unknown. */
+    private fun homeCountryNames(): Set<String> {
+        val region = if (android.os.Build.VERSION.SDK_INT >= 24) {
+            runCatching { android.icu.util.TimeZone.getRegion(java.util.TimeZone.getDefault().id) }.getOrNull()
+        } else {
+            null
+        }
+        if (region.isNullOrEmpty() || region == "001") return emptySet()
+        val english = java.util.Locale("", region).getDisplayCountry(java.util.Locale.ENGLISH)
+        return buildSet {
+            add(english.lowercase())
+            add(region.lowercase())
+            when (region) {
+                "GB" -> add("uk")
+                "US" -> add("usa")
+                "AE" -> add("uae")
+            }
+        }
+    }
+
+    /** Now/next for one channel. Kept in memory for a few minutes only. Free lists have no guide. */
     suspend fun nowNext(active: ActiveProfile, streamId: Long): List<EpgEntry> {
+        if (active.profile.isPlaylist) return emptyList()
         val key = "${active.id}:$streamId"
         val now = System.currentTimeMillis()
         epgCache[key]?.let { cached ->
@@ -97,6 +178,9 @@ class LiveRepository(private val api: XtreamApi, db: CacheDatabase) {
         epgCache[key] = CachedEpg(now, entries)
         return entries
     }
+
+    suspend fun markSynced(profileId: Long) =
+        syncDao.set(SyncStateEntity(profileId, SECTION, System.currentTimeMillis()))
 
     suspend fun clearProfile(profileId: Long) {
         dao.clearProfile(profileId)
@@ -113,5 +197,6 @@ class LiveRepository(private val api: XtreamApi, db: CacheDatabase) {
         /** Longest a live list is used without a refresh when the app comes back to the front. */
         const val MAX_AGE_MS = 60 * 60_000L
         const val EPG_TTL_MS = 5 * 60_000L
+        const val BROKEN_HIDE_MS = 3 * 24 * 60 * 60_000L
     }
 }

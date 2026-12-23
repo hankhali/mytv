@@ -4,18 +4,29 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * What the user created (accounts; later favourites and watch progress).
  * Schema changes here always get a proper migration so nothing is lost on update.
  */
-@Database(entities = [ProfileEntity::class], version = 1, exportSchema = true)
+@Database(entities = [ProfileEntity::class], version = 2, exportSchema = true)
 abstract class UserDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
 
     companion object {
         fun build(context: Context): UserDatabase =
-            Room.databaseBuilder(context, UserDatabase::class.java, "mytv-user.db").build()
+            Room.databaseBuilder(context, UserDatabase::class.java, "mytv-user.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        /** 0.3.0: logins can be a free channel list instead of a provider. */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE profiles ADD COLUMN kind TEXT NOT NULL DEFAULT 'xtream'")
+            }
+        }
     }
 }
 
@@ -24,8 +35,8 @@ abstract class UserDatabase : RoomDatabase() {
  * It is always refreshed from the server, so it can simply be rebuilt when its schema changes.
  */
 @Database(
-    entities = [LiveCategoryEntity::class, LiveStreamEntity::class, SyncStateEntity::class],
-    version = 1,
+    entities = [LiveCategoryEntity::class, LiveStreamEntity::class, SyncStateEntity::class, BrokenStreamEntity::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class CacheDatabase : RoomDatabase() {

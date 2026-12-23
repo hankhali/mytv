@@ -7,6 +7,7 @@ import io.github.hankhali.mytv.data.api.XtreamApi
 import io.github.hankhali.mytv.data.api.XtreamService
 import io.github.hankhali.mytv.data.db.CacheDatabase
 import io.github.hankhali.mytv.data.db.UserDatabase
+import io.github.hankhali.mytv.data.playlist.PlaylistApi
 import io.github.hankhali.mytv.data.prefs.SettingsStore
 import io.github.hankhali.mytv.data.repo.LiveRepository
 import io.github.hankhali.mytv.data.repo.ProfileRepository
@@ -53,6 +54,7 @@ class AppContainer(context: Context) {
     val cacheDb = CacheDatabase.build(appContext)
     val settings = SettingsStore(appContext)
     val crypto = CryptoManager()
-    val live = LiveRepository(api, cacheDb)
-    val profiles = ProfileRepository(userDb.profileDao(), crypto, settings, api, live)
+    val playlists = PlaylistApi(apiClient)
+    val live = LiveRepository(api, playlists, cacheDb)
+    val profiles = ProfileRepository(userDb.profileDao(), crypto, settings, api, playlists, live)
 }

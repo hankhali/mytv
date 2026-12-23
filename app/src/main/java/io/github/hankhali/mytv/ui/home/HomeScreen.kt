@@ -124,6 +124,7 @@ fun HomeScreen(
         TopBar(
             accountName = profile.name,
             expiresAt = profile.expiresAt,
+            isFree = profile.isPlaylist,
             lastSync = s.lastSync,
             refreshing = s.refreshing,
             onRefresh = vm::refreshNow,
@@ -190,6 +191,7 @@ fun HomeScreen(
 private fun TopBar(
     accountName: String,
     expiresAt: Long?,
+    isFree: Boolean,
     lastSync: Long?,
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -248,7 +250,11 @@ private fun TopBar(
                 Column {
                     Text(accountName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
                     Text(
-                        if (expiresAt == null) "No end date" else "Expires on ${formatDate(expiresAt)}",
+                        when {
+                            isFree -> "Free channels"
+                            expiresAt == null -> "No end date"
+                            else -> "Expires on ${formatDate(expiresAt)}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (expiresAt != null && expiresAt - System.currentTimeMillis() < 7L * 86_400_000) Brand.Problem else Brand.TextSecondary,
                         maxLines = 1,

@@ -36,7 +36,7 @@ import kotlinx.coroutines.delay
 
 /** Shown once, the very first time the app opens. */
 @Composable
-fun WelcomeScreen(onStart: () -> Unit) {
+fun WelcomeScreen(onStart: () -> Unit, onFreeChannels: () -> Unit) {
     val startFocus = remember { FocusRequester() }
 
     Box(
@@ -62,16 +62,25 @@ fun WelcomeScreen(onStart: () -> Unit) {
                     color = Brand.TextSecondary,
                 )
                 Spacer(Modifier.height(40.dp))
-                AppButton(
-                    "Get started",
-                    onStart,
-                    Modifier.focusRequester(startFocus),
-                    icon = AppIcons.Play,
-                    primary = true,
-                    big = true,
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    AppButton(
+                        "Sign in with my provider",
+                        onStart,
+                        Modifier.focusRequester(startFocus),
+                        icon = AppIcons.Key,
+                        primary = true,
+                        big = true,
+                    )
+                    AppButton("Watch free channels", onFreeChannels, icon = AppIcons.LiveTv, big = true)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "No provider? Free channels need no login and nothing to type.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Brand.TextSecondary,
                 )
-                Spacer(Modifier.height(22.dp))
-                KeyHint("OK", "Press OK on the remote to continue")
+                Spacer(Modifier.height(18.dp))
+                KeyHint("▲ ▼", "Choose, then press OK")
             }
             Spacer(Modifier.width(48.dp))
             Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

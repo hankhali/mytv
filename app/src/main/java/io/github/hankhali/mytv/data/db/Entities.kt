@@ -1,5 +1,6 @@
 package io.github.hankhali.mytv.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -21,7 +22,16 @@ data class ProfileEntity(
     val allowedFormats: String,
     val createdAt: Long,
     val lastUsedAt: Long,
-)
+    /** [KIND_XTREAM] for a provider login; [KIND_PLAYLIST] for a free channel list (then [server] is the list's link). */
+    @ColumnInfo(defaultValue = KIND_XTREAM) val kind: String = KIND_XTREAM,
+) {
+    val isPlaylist: Boolean get() = kind == KIND_PLAYLIST
+
+    companion object {
+        const val KIND_XTREAM = "xtream"
+        const val KIND_PLAYLIST = "playlist"
+    }
+}
 
 // ---- Cache database: copies of provider data. Only there so screens open fast. ----
 
@@ -49,6 +59,16 @@ data class LiveStreamEntity(
     val added: Long?,
     val tvArchive: Boolean,
     val sortOrder: Int,
+    /** The stream's own link, for channels from a free list. Null for provider channels. */
+    val url: String? = null,
+)
+
+/** Free-list channels that failed to play. They are hidden from the lists for a few days. */
+@Entity(tableName = "broken_streams", primaryKeys = ["profileId", "streamId"])
+data class BrokenStreamEntity(
+    val profileId: Long,
+    val streamId: Long,
+    val failedAt: Long,
 )
 
 /** When each section was last refreshed from the server, per profile. Drives the "Updated hh:mm" label. */

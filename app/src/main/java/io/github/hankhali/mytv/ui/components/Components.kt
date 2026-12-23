@@ -170,7 +170,12 @@ fun AppButton(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(if (big) 26.dp else 22.dp))
                 Spacer(Modifier.width(10.dp))
             }
-            Text(text, style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
+            Text(
+                text,
+                style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

@@ -1,6 +1,8 @@
 package io.github.hankhali.mytv.data.db
 
 import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
@@ -11,17 +13,17 @@ abstract class LiveDao {
     @Query("SELECT * FROM live_categories WHERE profileId = :profileId ORDER BY sortOrder")
     abstract fun observeCategories(profileId: Long): Flow<List<LiveCategoryEntity>>
 
-    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND categoryId = :categoryId ORDER BY sortOrder")
-    abstract fun observeStreams(profileId: Long, categoryId: String): Flow<List<LiveStreamEntity>>
+    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND categoryId = :categoryId AND streamId NOT IN (SELECT streamId FROM broken_streams WHERE profileId = :profileId AND failedAt > :since) ORDER BY sortOrder")
+    abstract fun observeStreams(profileId: Long, categoryId: String, since: Long): Flow<List<LiveStreamEntity>>
 
-    @Query("SELECT * FROM live_streams WHERE profileId = :profileId ORDER BY sortOrder")
-    abstract fun observeAllStreams(profileId: Long): Flow<List<LiveStreamEntity>>
+    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND streamId NOT IN (SELECT streamId FROM broken_streams WHERE profileId = :profileId AND failedAt > :since) ORDER BY sortOrder")
+    abstract fun observeAllStreams(profileId: Long, since: Long): Flow<List<LiveStreamEntity>>
 
-    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND categoryId = :categoryId ORDER BY sortOrder")
-    abstract suspend fun streams(profileId: Long, categoryId: String): List<LiveStreamEntity>
+    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND categoryId = :categoryId AND streamId NOT IN (SELECT streamId FROM broken_streams WHERE profileId = :profileId AND failedAt > :since) ORDER BY sortOrder")
+    abstract suspend fun streams(profileId: Long, categoryId: String, since: Long): List<LiveStreamEntity>
 
-    @Query("SELECT * FROM live_streams WHERE profileId = :profileId ORDER BY sortOrder")
-    abstract suspend fun allStreams(profileId: Long): List<LiveStreamEntity>
+    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND streamId NOT IN (SELECT streamId FROM broken_streams WHERE profileId = :profileId AND failedAt > :since) ORDER BY sortOrder")
+    abstract suspend fun allStreams(profileId: Long, since: Long): List<LiveStreamEntity>
 
     @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND streamId = :streamId")
     abstract suspend fun stream(profileId: Long, streamId: Long): LiveStreamEntity?
@@ -78,9 +80,19 @@ abstract class LiveDao {
         return SyncCounts(added = added, removed = goneStreams.size, total = newStreamIds.size)
     }
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun markBroken(item: BrokenStreamEntity)
+
+    @Query("DELETE FROM broken_streams WHERE profileId = :profileId AND streamId = :streamId")
+    abstract suspend fun unmarkBroken(profileId: Long, streamId: Long)
+
+    @Query("DELETE FROM broken_streams WHERE profileId = :profileId")
+    abstract suspend fun clearBroken(profileId: Long)
+
     @Transaction
     open suspend fun clearProfile(profileId: Long) {
         clearCategories(profileId)
         clearStreams(profileId)
+        clearBroken(profileId)
     }
 }
