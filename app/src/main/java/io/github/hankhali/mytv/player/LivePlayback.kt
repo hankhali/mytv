@@ -1,9 +1,6 @@
-package io.github.hankhali.mytv.ui.player
+package io.github.hankhali.mytv.player
 
 import androidx.annotation.OptIn
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -17,11 +14,8 @@ import io.github.hankhali.mytv.data.api.EpgEntry
 import io.github.hankhali.mytv.data.api.StreamUrls
 import io.github.hankhali.mytv.data.appCatching
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
-import io.github.hankhali.mytv.data.repo.ALL_CATEGORIES
 import io.github.hankhali.mytv.data.repo.ActiveProfile
-import io.github.hankhali.mytv.player.PlayerFactory
-import io.github.hankhali.mytv.player.TrackOption
-import io.github.hankhali.mytv.player.selectTrack
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,27 +26,29 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-data class PlayerUiState(
+data class PlaybackState(
     val channel: LiveStreamEntity? = null,
+    /** The channels up/down moves through (the category it was started from). */
+    val list: List<LiveStreamEntity> = emptyList(),
+    val categoryId: String? = null,
     val index: Int = 0,
-    val count: Int = 0,
     val epg: List<EpgEntry> = emptyList(),
-    val buffering: Boolean = true,
+    val buffering: Boolean = false,
     val error: String? = null,
 )
 
 /**
- * Live playback. Tries the .m3u8 (HLS) stream first and falls back to .ts once if it fails
- * (or the other way round when the account only allows .ts).
+ * One live player shared by the small preview and full screen, so switching between them never
+ * reopens the stream (which would use a second connection on the account).
+ *
+ * Tries the .m3u8 (HLS) stream first and falls back to .ts once if it fails (or the other way
+ * round when the account only allows .ts). Reconnects a few times when the server drops us.
  */
 @OptIn(UnstableApi::class)
-class PlayerViewModel(private val container: AppContainer, savedState: SavedStateHandle) : ViewModel() {
+class LivePlayback(private val container: AppContainer, private val scope: CoroutineScope) {
 
-    private val startStreamId: Long = savedState.get<Long>("streamId") ?: -1L
-    private val categoryId: String = savedState.get<String>("categoryId")?.takeIf { it.isNotEmpty() } ?: ALL_CATEGORIES
-
-    private val _ui = MutableStateFlow(PlayerUiState())
-    val ui: StateFlow<PlayerUiState> = _ui.asStateFlow()
+    private val _state = MutableStateFlow(PlaybackState())
+    val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
     private val _player = MutableStateFlow<ExoPlayer?>(null)
     val player: StateFlow<ExoPlayer?> = _player.asStateFlow()
@@ -61,8 +57,6 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
     val tracks: StateFlow<Tracks> = _tracks.asStateFlow()
 
     private var active: ActiveProfile? = null
-    private var channels: List<LiveStreamEntity> = emptyList()
-    private var index = 0
     private var preferredExt = "m3u8"
     private var currentExt = "m3u8"
     private var triedFallback = false
@@ -74,7 +68,7 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState != Player.STATE_IDLE) {
-                _ui.update { it.copy(buffering = playbackState == Player.STATE_BUFFERING) }
+                _state.update { it.copy(buffering = playbackState == Player.STATE_BUFFERING) }
             }
             if (playbackState == Player.STATE_READY) reconnects = 0
             // A live stream should never end; when it does the server dropped us, so reconnect.
@@ -88,42 +82,37 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
         }
     }
 
-    init {
-        viewModelScope.launch {
-            val profile = container.profiles.current()
-            if (profile == null) {
-                _ui.update { it.copy(error = "No account is selected.", buffering = false) }
-                return@launch
-            }
-            active = profile
-
-            val formats = profile.profile.allowedFormats.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            preferredExt = if (formats.isNotEmpty() && "m3u8" !in formats && "ts" in formats) "ts" else "m3u8"
-
-            var list = container.live.channelsOnce(profile.id, categoryId)
-            if (list.none { it.streamId == startStreamId }) {
-                container.live.channel(profile.id, startStreamId)?.let { list = listOf(it) + list }
-            }
-            channels = list
-            index = list.indexOfFirst { it.streamId == startStreamId }.coerceAtLeast(0)
-
-            val settings = container.settings.playerSettings.first()
-            val exo = PlayerFactory.create(container.appContext, container.streamClient, container.userAgent, settings)
-            exo.addListener(listener)
-            _player.value = exo
-
-            if (channels.isEmpty()) {
-                _ui.update { it.copy(error = "This channel is no longer available.", buffering = false) }
-                return@launch
-            }
+    /** Plays [channel], with up/down moving through [list]. */
+    fun play(profile: ActiveProfile, channel: LiveStreamEntity, list: List<LiveStreamEntity>, categoryId: String?) {
+        active = profile
+        val formats = profile.profile.allowedFormats.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        preferredExt = if (formats.isNotEmpty() && "m3u8" !in formats && "ts" in formats) "ts" else "m3u8"
+        val channels = if (list.any { it.streamId == channel.streamId }) list else listOf(channel) + list
+        val index = channels.indexOfFirst { it.streamId == channel.streamId }.coerceAtLeast(0)
+        _state.update { it.copy(list = channels, categoryId = categoryId, index = index) }
+        zapJob?.cancel()
+        scope.launch {
+            ensurePlayer()
             playCurrent()
         }
+    }
+
+    fun isPlaying(streamId: Long): Boolean = _state.value.channel?.streamId == streamId && _player.value != null
+
+    private suspend fun ensurePlayer(): ExoPlayer {
+        _player.value?.let { return it }
+        val settings = container.settings.playerSettings.first()
+        val exo = PlayerFactory.create(container.appContext, container.streamClient, container.userAgent, settings)
+        exo.addListener(listener)
+        _player.value = exo
+        return exo
     }
 
     private fun playCurrent(extension: String = preferredExt) {
         val exo = _player.value ?: return
         val profile = active ?: return
-        val channel = channels.getOrNull(index) ?: return
+        val s = _state.value
+        val channel = s.list.getOrNull(s.index) ?: return
         currentExt = extension
         if (extension == preferredExt) triedFallback = false
 
@@ -135,17 +124,15 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
         exo.prepare()
         exo.playWhenReady = true
 
-        _ui.update {
+        _state.update {
             it.copy(
                 channel = channel,
-                index = index,
-                count = channels.size,
                 error = null,
                 buffering = true,
                 epg = if (it.channel?.streamId == channel.streamId) it.epg else emptyList(),
             )
         }
-        viewModelScope.launch { container.settings.setLastChannel(profile.id, channel.streamId, categoryId) }
+        scope.launch { container.settings.setLastChannel(profile.id, channel.streamId, s.categoryId) }
         loadEpg(channel)
     }
 
@@ -154,14 +141,14 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
      * pressing, so quick zapping doesn't use up the account's connections.
      */
     fun zap(delta: Int) {
-        if (channels.size < 2) return
-        index = (index + delta).mod(channels.size)
-        val channel = channels[index]
-        _ui.update { it.copy(channel = channel, index = index, epg = emptyList(), error = null, buffering = true) }
+        val s = _state.value
+        if (s.list.size < 2) return
+        val index = (s.index + delta).mod(s.list.size)
+        _state.update { it.copy(index = index, channel = s.list[index], epg = emptyList(), error = null, buffering = true) }
         _player.value?.stop()
         epgJob?.cancel()
         zapJob?.cancel()
-        zapJob = viewModelScope.launch {
+        zapJob = scope.launch {
             delay(ZAP_DELAY_MS)
             playCurrent()
         }
@@ -180,8 +167,9 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
     /** The app went to the background: close the stream so it doesn't hold a connection. */
     fun onStop() {
         zapJob?.cancel()
-        _player.value?.let {
-            it.stop()
+        val exo = _player.value ?: return
+        if (_state.value.channel != null) {
+            exo.stop()
             stoppedInBackground = true
         }
     }
@@ -205,16 +193,16 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
             playCurrent(if (currentExt == "m3u8") "ts" else "m3u8")
             return
         }
-        _ui.update { it.copy(error = describe(error), buffering = false) }
+        _state.update { it.copy(error = describe(error), buffering = false) }
     }
 
     private fun reconnect() {
         if (reconnects >= MAX_RECONNECTS) {
-            _ui.update { it.copy(error = "The stream stopped and couldn't be restarted.", buffering = false) }
+            _state.update { it.copy(error = "The channel stopped and couldn't be restarted. Try again.", buffering = false) }
             return
         }
         reconnects++
-        viewModelScope.launch {
+        scope.launch {
             delay(1_000)
             playCurrent(currentExt)
         }
@@ -227,30 +215,29 @@ class PlayerViewModel(private val container: AppContainer, savedState: SavedStat
         val maxConnections = active?.profile?.maxConnections
         return when {
             http != null && (http.responseCode == 401 || http.responseCode == 403) ->
-                "The provider refused this channel. Your account may be in use on another device" +
-                    (maxConnections?.let { " (it allows $it connection${if (it == 1) "" else "s"})" } ?: "") + "."
+                "Your provider didn't allow this channel. Your login may be in use on another TV" +
+                    (maxConnections?.let { " (it allows $it at a time)" } ?: "") + "."
             http != null && http.responseCode == 404 -> "This channel isn't available right now."
-            http != null -> "The stream server answered with error ${http.responseCode}."
-            error.errorCode in 2000..2999 -> "Lost the connection to the stream. Check your internet connection."
-            error.errorCode in 3000..3999 -> "This stream sent data the player couldn't read."
-            error.errorCode in 4000..4999 -> "This channel's video format can't be played on this device."
-            else -> "This channel won't play right now."
+            http != null -> "Your provider's service is having problems with this channel. Try again later."
+            error.errorCode in 2000..2999 -> "Lost the connection. Check the internet and try again."
+            error.errorCode in 4000..4999 -> "This channel uses a picture format this TV box can't play."
+            else -> "This channel won't play right now. Try again, or pick another channel."
         }
     }
 
     private fun loadEpg(channel: LiveStreamEntity) {
         epgJob?.cancel()
         val profile = active ?: return
-        epgJob = viewModelScope.launch {
+        epgJob = scope.launch {
             while (isActive) {
                 val entries = appCatching { container.live.nowNext(profile, channel.streamId) }.getOrDefault(emptyList())
-                _ui.update { if (it.channel?.streamId == channel.streamId) it.copy(epg = entries) else it }
+                _state.update { if (it.channel?.streamId == channel.streamId) it.copy(epg = entries) else it }
                 delay(60_000)
             }
         }
     }
 
-    override fun onCleared() {
+    fun release() {
         zapJob?.cancel()
         epgJob?.cancel()
         _player.value?.let {

@@ -3,6 +3,7 @@ package io.github.hankhali.mytv.data.prefs
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -51,6 +52,13 @@ class SettingsStore(context: Context) {
         }
     }
 
+    /** False until the welcome screen has been shown once. */
+    val welcomeSeen: Flow<Boolean> = data.map { it[KEY_WELCOME_SEEN] ?: false }.distinctUntilChanged()
+
+    suspend fun setWelcomeSeen() {
+        store.edit { it[KEY_WELCOME_SEEN] = true }
+    }
+
     val playerSettings: Flow<PlayerSettings> = data.map { p ->
         PlayerSettings(
             buffer = p[KEY_BUFFER]?.let { name -> BufferSize.entries.firstOrNull { it.name == name } }
@@ -84,6 +92,7 @@ class SettingsStore(context: Context) {
 
     private companion object {
         val KEY_ACTIVE_PROFILE = longPreferencesKey("active_profile_id")
+        val KEY_WELCOME_SEEN = booleanPreferencesKey("welcome_seen")
         val KEY_BUFFER = stringPreferencesKey("player_buffer")
         val KEY_AUDIO_LANGUAGE = stringPreferencesKey("player_audio_language")
         val KEY_SUBTITLE_LANGUAGE = stringPreferencesKey("player_subtitle_language")

@@ -1,116 +1,382 @@
 package io.github.hankhali.mytv.ui.home
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import io.github.hankhali.mytv.data.api.ServerUrl
 import io.github.hankhali.mytv.ui.appViewModel
-import io.github.hankhali.mytv.ui.components.FocusItem
+import io.github.hankhali.mytv.ui.components.ChannelLogo
+import io.github.hankhali.mytv.ui.components.ConfirmDialog
+import io.github.hankhali.mytv.ui.components.FocusCard
 import io.github.hankhali.mytv.ui.components.LoadingView
+import io.github.hankhali.mytv.ui.components.Logo
+import io.github.hankhali.mytv.ui.components.ProgressLine
+import io.github.hankhali.mytv.ui.components.SectionTitle
+import io.github.hankhali.mytv.ui.components.Spinner
 import io.github.hankhali.mytv.ui.components.UpdatedLabel
-import io.github.hankhali.mytv.util.formatExpiry
+import io.github.hankhali.mytv.ui.components.progress
+import io.github.hankhali.mytv.ui.components.rememberNow
+import io.github.hankhali.mytv.ui.theme.AppIcons
+import io.github.hankhali.mytv.ui.theme.Brand
+import io.github.hankhali.mytv.util.formatClock
+import io.github.hankhali.mytv.util.formatDate
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Where each Home button goes. */
+class HomeActions(
+    val onLive: () -> Unit,
+    val onMovies: () -> Unit,
+    val onSeries: () -> Unit,
+    val onGuide: () -> Unit,
+    val onCatchUp: () -> Unit,
+    val onFavourites: () -> Unit,
+    val onSearch: () -> Unit,
+    val onSettings: () -> Unit,
+    val onAccounts: () -> Unit,
+    val onWatchChannel: (streamId: Long, categoryId: String) -> Unit,
+    val onNoProfile: () -> Unit,
+)
 
 @Composable
 fun HomeScreen(
-    onLive: () -> Unit,
-    onPlay: (streamId: Long, categoryId: String) -> Unit,
-    onProfiles: () -> Unit,
-    onNoProfile: () -> Unit,
+    actions: HomeActions,
     vm: HomeViewModel = appViewModel { c, _ -> HomeViewModel(c.profiles, c.live, c.settings) },
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
+    var askExit by remember { mutableStateOf(false) }
+    val activity = LocalContext.current as? Activity
 
-    val s = state ?: run {
-        LoadingView("Loading…")
-        return
-    }
-    val active = s.profile ?: run {
-        LaunchedEffect(Unit) { onNoProfile() }
-        return
-    }
-    val profile = active.profile
-    val firstTile = remember { FocusRequester() }
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 40.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text("mytv", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(4.dp))
-                Text(profile.name, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    listOfNotNull(
-                        ServerUrl.displayHost(profile.server),
-                        formatExpiry(profile.expiresAt),
-                        profile.maxConnections?.let { "Max connections $it" },
-                    ).joinToString("  ·  "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            UpdatedLabel(s.lastSync, s.refreshing)
-        }
-
-        s.accountProblem?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
-        }
-        s.refreshError?.let {
-            Spacer(Modifier.height(8.dp))
-            Text("Couldn't update channels: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-        }
-
-        Spacer(Modifier.height(40.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            HomeTile("Live TV", "Channels and what's on now", onLive, Modifier.focusRequester(firstTile))
-            s.lastWatched?.let { watched ->
-                HomeTile("Continue watching", watched.channel.name, { onPlay(watched.channel.streamId, watched.categoryId) })
-            }
-            HomeTile("Refresh", if (s.refreshing) "Updating…" else "Reload the channel lists now", vm::refreshNow)
-            HomeTile("Accounts", "Switch or add an account", onProfiles)
-        }
-
-        Spacer(Modifier.height(32.dp))
-        Text(
-            "Movies and series are coming in the next steps.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    BackHandler { askExit = true }
+    if (askExit) {
+        ConfirmDialog(
+            title = "Exit mytv?",
+            message = "",
+            confirmLabel = "Exit",
+            dismissLabel = "Stay",
+            onConfirm = { activity?.finish() },
+            onDismiss = { askExit = false },
         )
     }
 
+    val s = state ?: run {
+        LoadingView("Getting things ready…")
+        return
+    }
+    val active = s.profile ?: run {
+        LaunchedEffect(Unit) { actions.onNoProfile() }
+        return
+    }
+    val profile = active.profile
+    val liveTile = remember { FocusRequester() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0f to Brand.Accent.copy(alpha = 0.10f),
+                    0.35f to Color.Transparent,
+                ),
+            )
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 44.dp, vertical = 26.dp),
+    ) {
+        TopBar(
+            accountName = profile.name,
+            expiresAt = profile.expiresAt,
+            lastSync = s.lastSync,
+            refreshing = s.refreshing,
+            onRefresh = vm::refreshNow,
+            onAccounts = actions.onAccounts,
+        )
+
+        s.accountProblem?.let { problem ->
+            Spacer(Modifier.height(14.dp))
+            Banner(problem, AppIcons.Warning)
+        }
+        if (s.accountProblem == null) {
+            s.refreshError?.let { problem ->
+                Spacer(Modifier.height(14.dp))
+                Banner("We couldn't update your channels just now. $problem", AppIcons.Wifi)
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            BigTile("Live TV", "Channels and what's on now", AppIcons.LiveTv, Brand.LiveGradient, actions.onLive, Modifier.weight(1f).focusRequester(liveTile))
+            BigTile("Movies", "Coming in the next update", AppIcons.Movie, Brand.MoviesGradient, actions.onMovies, Modifier.weight(1f))
+            BigTile("Series", "Coming in the next update", AppIcons.Series, Brand.SeriesGradient, actions.onSeries, Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            SmallTile("TV Guide", AppIcons.Guide, actions.onGuide, Modifier.weight(1f))
+            SmallTile("Catch Up", AppIcons.CatchUp, actions.onCatchUp, Modifier.weight(1f))
+            SmallTile("Favourites", AppIcons.Heart, actions.onFavourites, Modifier.weight(1f))
+            SmallTile("Search", AppIcons.Search, actions.onSearch, Modifier.weight(1f))
+            SmallTile("Settings", AppIcons.Settings, actions.onSettings, Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(30.dp))
+        SectionTitle("Continue watching")
+        Spacer(Modifier.height(12.dp))
+        val watched = s.lastWatched
+        if (watched == null) {
+            EmptyRow(AppIcons.Play, "Nothing here yet. Channels, movies and episodes you watch will show up here.")
+        } else {
+            ContinueChannelCard(
+                name = watched.channel.name,
+                logo = watched.channel.icon,
+                nowTitle = s.lastWatchedNow?.title,
+                progress = s.lastWatchedNow?.progress(rememberNow()),
+                onClick = { actions.onWatchChannel(watched.channel.streamId, watched.categoryId) },
+            )
+        }
+
+        Spacer(Modifier.height(30.dp))
+        SectionTitle("Recently added")
+        Spacer(Modifier.height(12.dp))
+        EmptyRow(AppIcons.Movie, "New movies and series from your provider will show up here, newest first.")
+        Spacer(Modifier.height(20.dp))
+    }
+
     LaunchedEffect(Unit) {
-        delay(60)
-        runCatching { firstTile.requestFocus() }
+        delay(80)
+        runCatching { liveTile.requestFocus() }
     }
 }
 
 @Composable
-private fun HomeTile(title: String, subtitle: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FocusItem(onClick = onClick, selected = true, modifier = modifier.size(width = 240.dp, height = 140.dp)) {
-        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun TopBar(
+    accountName: String,
+    expiresAt: Long?,
+    lastSync: Long?,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onAccounts: () -> Unit,
+) {
+    val context = LocalContext.current
+    val now = rememberNow(10_000)
+    Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+        Logo(markSize = 40.dp)
+        Spacer(Modifier.weight(1f))
+
+        UpdatedLabel(lastSync, refreshing)
+        Spacer(Modifier.width(12.dp))
+        FocusCard(
+            onClick = onRefresh,
+            shape = Brand.PillShape,
+            containerColor = Brand.SurfaceHigh,
+            focusedContainerColor = Brand.Accent,
+            focusedContentColor = Brand.OnAccent,
+            focusedScale = 1.1f,
+        ) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (refreshing) {
+                    Spinner(Modifier.size(20.dp), color = Brand.Text)
+                } else {
+                    Icon(AppIcons.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("Refresh", style = MaterialTheme.typography.labelMedium)
+            }
         }
+
+        Spacer(Modifier.width(28.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(formatClock(context, now), style = MaterialTheme.typography.headlineSmall)
+            Text(
+                SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(now)),
+                style = MaterialTheme.typography.labelMedium,
+                color = Brand.TextSecondary,
+            )
+        }
+
+        Spacer(Modifier.width(24.dp))
+        FocusCard(
+            onClick = onAccounts,
+            shape = Brand.PillShape,
+            containerColor = Brand.Surface,
+            focusedContainerColor = Brand.SurfaceHigh,
+            focusedScale = 1.06f,
+        ) {
+            Row(Modifier.padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).background(Brand.LogoGradient, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+                    Icon(AppIcons.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(accountName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
+                    Text(
+                        if (expiresAt == null) "No end date" else "Expires on ${formatDate(expiresAt)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (expiresAt != null && expiresAt - System.currentTimeMillis() < 7L * 86_400_000) Brand.Problem else Brand.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Banner(text: String, icon: ImageVector) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Brand.Problem.copy(alpha = 0.14f), Brand.CardShape)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Brand.Problem, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = Brand.Text)
+    }
+}
+
+@Composable
+private fun BigTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    gradient: Brush,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FocusCard(
+        onClick = onClick,
+        shape = Brand.TileShape,
+        containerColor = Color.Transparent,
+        focusedScale = 1.06f,
+        modifier = modifier.height(190.dp),
+    ) {
+        Box(Modifier.fillMaxSize().clip(Brand.TileShape).background(gradient)) {
+            // Big faint icon in the corner for depth.
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.13f),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 0.dp).size(150.dp),
+            )
+            Column(Modifier.fillMaxSize().padding(24.dp)) {
+                Box(Modifier.size(58.dp).background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallTile(title: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FocusCard(
+        onClick = onClick,
+        shape = Brand.CardShape,
+        containerColor = Brand.Surface,
+        focusedContainerColor = Brand.Accent,
+        focusedContentColor = Brand.OnAccent,
+        focusedScale = 1.08f,
+        modifier = modifier.height(66.dp),
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ContinueChannelCard(name: String, logo: String?, nowTitle: String?, progress: Float?, onClick: () -> Unit) {
+    FocusCard(onClick = onClick, shape = Brand.CardShape, containerColor = Brand.Surface, focusedContainerColor = Brand.SurfaceHigh, modifier = Modifier.width(400.dp).height(124.dp)) {
+        Row(Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                ChannelLogo(logo, name, Modifier.size(width = 132.dp, height = 92.dp), RoundedCornerShape(12.dp))
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(6.dp).size(32.dp).background(Color(0xB3000000), RoundedCornerShape(50)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AppIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.background(Brand.Accent, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 1.dp)) {
+                        Text("LIVE", style = MaterialTheme.typography.labelSmall, color = Brand.OnAccent)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("Last channel", style = MaterialTheme.typography.labelMedium, color = Brand.TextSecondary)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(nowTitle ?: "Press OK to watch", style = MaterialTheme.typography.bodySmall, color = Brand.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (progress != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ProgressLine(progress, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyRow(icon: ImageVector, text: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(96.dp)
+            .background(Brand.Surface.copy(alpha = 0.6f), Brand.CardShape)
+            .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(52.dp).background(Brand.SurfaceHigh, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Brand.TextMuted, modifier = Modifier.size(26.dp))
+        }
+        Spacer(Modifier.width(18.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = Brand.TextSecondary)
     }
 }

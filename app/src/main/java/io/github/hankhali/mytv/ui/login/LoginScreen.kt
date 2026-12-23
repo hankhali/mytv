@@ -1,13 +1,17 @@
 package io.github.hankhali.mytv.ui.login
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,23 +23,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import io.github.hankhali.mytv.data.api.AccountInfo
 import io.github.hankhali.mytv.ui.appViewModel
 import io.github.hankhali.mytv.ui.components.AppButton
-import io.github.hankhali.mytv.ui.components.ErrorPanel
-import io.github.hankhali.mytv.ui.components.InfoLine
+import io.github.hankhali.mytv.ui.components.ErrorState
+import io.github.hankhali.mytv.ui.components.KeyHint
 import io.github.hankhali.mytv.ui.components.LoadingView
+import io.github.hankhali.mytv.ui.components.Logo
+import io.github.hankhali.mytv.ui.components.TvFieldState
 import io.github.hankhali.mytv.ui.components.TvTextField
-import io.github.hankhali.mytv.util.formatDate
+import io.github.hankhali.mytv.ui.components.rememberTvFieldState
+import io.github.hankhali.mytv.ui.theme.AppIcons
+import io.github.hankhali.mytv.ui.theme.Brand
 import kotlinx.coroutines.delay
 
 @Composable
@@ -48,115 +55,162 @@ fun LoginScreen(
     },
 ) {
     when (val state = vm.state) {
-        is LoginState.Editing -> LoginForm(vm, state.problem, canCancel, onCancel)
-        LoginState.Checking -> LoadingView("Checking your login…")
+        is LoginState.Editing -> LoginForm(vm, state, canCancel, onCancel)
+        LoginState.Checking -> LoadingView("Checking your login with your provider…")
         is LoginState.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            ErrorPanel(
-                message = state.message,
-                onRetry = vm::submit,
-                retryLabel = "Try again",
-                secondaryLabel = "Edit details",
-                onSecondary = vm::backToEditing,
-            )
+            if (state.detailsWrong) {
+                ErrorState(
+                    title = state.title,
+                    message = state.message,
+                    buttonLabel = "Change details",
+                    onButton = { vm.backToEditing(state.focus) },
+                    secondaryLabel = "Try again",
+                    onSecondary = vm::submit,
+                )
+            } else {
+                ErrorState(
+                    title = state.title,
+                    message = state.message,
+                    icon = AppIcons.Wifi,
+                    buttonLabel = "Try again",
+                    onButton = vm::submit,
+                    secondaryLabel = "Change details",
+                    onSecondary = { vm.backToEditing(state.focus) },
+                )
+            }
         }
-        is LoginState.Success -> AccountSummary(state.account, onContinue = onSignedIn)
+        LoginState.Success -> LaunchedEffect(Unit) { onSignedIn() }
     }
 }
 
 @Composable
-private fun LoginForm(vm: LoginViewModel, problem: String?, canCancel: Boolean, onCancel: () -> Unit) {
-    val focusManager = LocalFocusManager.current
-    val serverFocus = remember { FocusRequester() }
+private fun LoginForm(vm: LoginViewModel, state: LoginState.Editing, canCancel: Boolean, onCancel: () -> Unit) {
+    val serverField = rememberTvFieldState()
+    val userField = rememberTvFieldState()
+    val passField = rememberTvFieldState()
+    val nameField = rememberTvFieldState()
+    val signInFocus = remember { FocusRequester() }
     var showPassword by remember { mutableStateOf(false) }
-    val next: () -> Unit = { focusManager.moveFocus(FocusDirection.Down) }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(640.dp).verticalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxSize()) {
+        // Left: what this is, in plain words.
+        Column(
+            Modifier
+                .width(340.dp)
+                .fillMaxHeight()
+                .background(Brush.verticalGradient(listOf(Brand.Surface, Brand.Background)))
+                .padding(horizontal = 40.dp, vertical = 44.dp),
+        ) {
+            Logo(markSize = 44.dp)
+            Spacer(Modifier.height(40.dp))
             Text(
-                if (vm.isEditing) "Sign in again" else "Add an IPTV account",
-                style = MaterialTheme.typography.headlineMedium,
+                if (vm.isEditing) "Sign in again" else "Sign in with your provider login",
+                style = MaterialTheme.typography.headlineLarge,
             )
+            Spacer(Modifier.height(14.dp))
             Text(
-                "Enter the Xtream Codes details from your provider. Press OK on a field to type.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "Use the details your TV provider sent you, usually by email or WhatsApp. You only need to do this once.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Brand.TextSecondary,
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.weight(1f))
+            KeyHint("OK", "Start typing in a box")
+            Spacer(Modifier.height(10.dp))
+            KeyHint("▲ ▼", "Move between boxes")
+            Spacer(Modifier.height(10.dp))
+            KeyHint("BACK", "Close the keyboard")
+        }
 
+        // Right: the form. It scrolls, and shrinks above the keyboard so the box being typed in stays visible.
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 48.dp, vertical = 40.dp),
+        ) {
             TvTextField(
+                state = serverField,
                 value = vm.server,
-                onValueChange = { vm.server = it },
+                onValueChange = vm::onServerChange,
                 label = "Server address",
-                placeholder = "http://example.com:8080",
+                example = "Example: tv.myprovider.com:8080",
+                icon = AppIcons.Wifi,
                 keyboardType = KeyboardType.Uri,
-                focusRequester = serverFocus,
-                onImeAction = next,
+                onImeAction = { userField.startEditing() },
             )
-            Spacer(Modifier.height(16.dp))
+            vm.fixedServer?.let { fixed ->
+                Row(Modifier.padding(start = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(AppIcons.Check, contentDescription = null, tint = Brand.Good, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("We'll use $fixed", style = MaterialTheme.typography.bodyMedium, color = Brand.Good)
+                }
+            }
+            Spacer(Modifier.height(26.dp))
             TvTextField(
+                state = userField,
                 value = vm.username,
                 onValueChange = { vm.username = it },
                 label = "Username",
-                onImeAction = next,
+                example = "Example: john123",
+                icon = AppIcons.Person,
+                onImeAction = { passField.startEditing() },
             )
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                TvTextField(
-                    value = vm.password,
-                    onValueChange = { vm.password = it },
-                    label = "Password",
-                    hideText = !showPassword,
-                    onImeAction = next,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                AppButton(if (showPassword) "Hide" else "Show", { showPassword = !showPassword })
-            }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(26.dp))
             TvTextField(
+                state = passField,
+                value = vm.password,
+                onValueChange = { vm.password = it },
+                label = "Password",
+                example = "Capital and small letters must match exactly",
+                icon = AppIcons.Key,
+                hideText = !showPassword,
+                onImeAction = { nameField.startEditing() },
+                trailing = {
+                    AppButton(if (showPassword) "Hide" else "Show", { showPassword = !showPassword })
+                },
+            )
+            Spacer(Modifier.height(26.dp))
+            TvTextField(
+                state = nameField,
                 value = vm.name,
                 onValueChange = { vm.name = it },
-                label = "Account name (optional)",
-                placeholder = "e.g. Living room",
+                label = "Name for this login (you can skip this)",
+                example = "Example: Living room. Handy if you have more than one provider.",
+                icon = AppIcons.LiveTv,
                 imeAction = ImeAction.Done,
-                onImeAction = vm::submit,
+                onImeAction = { runCatching { signInFocus.requestFocus() } },
             )
-            if (problem != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+
+            state.problem?.let {
+                Spacer(Modifier.height(20.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(AppIcons.Warning, contentDescription = null, tint = Brand.Problem, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(it, style = MaterialTheme.typography.bodyLarge, color = Brand.Problem)
+                }
+            }
+            Spacer(Modifier.height(30.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppButton("Sign in", vm::submit, Modifier.focusRequester(signInFocus), primary = true, big = true)
+                if (canCancel) AppButton("Cancel", onCancel, big = true)
             }
             Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                AppButton("Sign in", vm::submit)
-                if (canCancel) AppButton("Cancel", onCancel)
-            }
         }
     }
 
-    LaunchedEffect(Unit) {
-        delay(60)
-        runCatching { serverFocus.requestFocus() }
+    // Put the cursor on the first box (without opening the keyboard), or on the box with a problem.
+    LaunchedEffect(state) {
+        delay(80)
+        fieldFor(state.focus, serverField, userField, passField).focus()
     }
 }
 
-@Composable
-private fun AccountSummary(account: AccountInfo, onContinue: () -> Unit) {
-    val continueFocus = remember { FocusRequester() }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(560.dp)) {
-            Text("Signed in", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(16.dp))
-            InfoLine("Status", account.status)
-            InfoLine("Expires", account.expiresAt?.let { formatDate(it) } ?: "Never")
-            InfoLine("Max connections", account.maxConnections?.toString() ?: "Not stated")
-            account.activeConnections?.let { InfoLine("In use right now", it.toString()) }
-            if (account.isTrial) InfoLine("Type", "Trial")
-            Spacer(Modifier.height(24.dp))
-            AppButton("Continue", onContinue, Modifier.fillMaxWidth().focusRequester(continueFocus))
-        }
+private fun fieldFor(field: LoginField?, server: TvFieldState, user: TvFieldState, pass: TvFieldState): TvFieldState =
+    when (field) {
+        LoginField.USERNAME -> user
+        LoginField.PASSWORD -> pass
+        else -> server
     }
-    LaunchedEffect(Unit) {
-        delay(60)
-        runCatching { continueFocus.requestFocus() }
-    }
-}
+

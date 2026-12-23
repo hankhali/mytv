@@ -3,6 +3,7 @@ package io.github.hankhali.mytv.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.hankhali.mytv.data.AppError
+import io.github.hankhali.mytv.data.api.EpgEntry
 import io.github.hankhali.mytv.data.appCatching
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
 import io.github.hankhali.mytv.data.prefs.SettingsStore
@@ -15,7 +16,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -31,6 +34,8 @@ data class HomeState(
     val refreshing: Boolean,
     val refreshError: String?,
     val accountProblem: String?,
+    /** What's on now on the last channel watched, for the "Continue watching" card. */
+    val lastWatchedNow: EpgEntry? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,6 +48,7 @@ class HomeViewModel(
     private val refreshing = MutableStateFlow(false)
     private val refreshError = MutableStateFlow<String?>(null)
     private val accountProblem = MutableStateFlow<String?>(null)
+    private val lastWatchedNow = MutableStateFlow<EpgEntry?>(null)
     private var firstResume = true
 
     private data class ProfilePart(val profile: ActiveProfile?, val lastWatched: LastWatched?, val lastSync: Long?)
@@ -62,9 +68,25 @@ class HomeViewModel(
         }
     }
 
-    val state: StateFlow<HomeState?> = combine(profilePart, refreshing, refreshError, accountProblem) { p, r, e, a ->
-        HomeState(p.profile, p.lastWatched, p.lastSync, r, e, a)
-    }.stateIn<HomeState?>(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val state: StateFlow<HomeState?> =
+        combine(profilePart, refreshing, refreshError, accountProblem, lastWatchedNow) { p, r, e, a, now ->
+            HomeState(p.profile, p.lastWatched, p.lastSync, r, e, a, now)
+        }.stateIn<HomeState?>(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        viewModelScope.launch {
+            profilePart
+                .map { it.profile to it.lastWatched?.channel?.streamId }
+                .distinctUntilChanged()
+                .collectLatest { (profile, streamId) ->
+                    lastWatchedNow.value = if (profile != null && streamId != null) {
+                        appCatching { live.nowNext(profile, streamId) }.getOrNull()?.firstOrNull()
+                    } else {
+                        null
+                    }
+                }
+        }
+    }
 
     /**
      * App start: refresh right away and re-check the account.

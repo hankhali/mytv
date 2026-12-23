@@ -51,6 +51,8 @@ object PlayerFactory {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
             settings.audioLanguage?.let { setPreferredAudioLanguage(it) }
             settings.subtitleLanguage?.let { setPreferredTextLanguage(it) }
+            // Subtitles start off; the person turns them on from the Subtitles button.
+            setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         }.build()
         return player
     }

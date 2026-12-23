@@ -34,7 +34,6 @@ class ProfilesViewModel(private val repo: ProfileRepository) : ViewModel() {
                     ServerUrl.displayHost(p.server),
                     status,
                     formatExpiry(p.expiresAt),
-                    p.maxConnections?.let { "Max connections $it" },
                 ).joinToString("  ·  "),
                 active = p.id == activeId,
                 readable = repo.credentialsOf(p) != null,

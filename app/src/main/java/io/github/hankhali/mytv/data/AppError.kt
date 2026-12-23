@@ -11,53 +11,85 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Every error the user can see, already worded for the screen. */
-sealed class AppError(message: String) : Exception(message) {
-    class WrongLogin : AppError("Wrong username or password. Check them and try again.")
+/**
+ * Every error the user can see, already worded for the screen: plain words, no codes,
+ * and what to do next.
+ */
+sealed class AppError(message: String, val title: String) : Exception(message) {
+    class WrongLogin : AppError(
+        "The username or password isn't right. Check them against the details from your provider.",
+        "Login not accepted",
+    )
 
     class AccountExpired(val expiredAt: Long?) : AppError(
         if (expiredAt != null) {
-            "This account expired on ${formatDate(expiredAt)}. Renew it with your provider."
+            "Your subscription ended on ${formatDate(expiredAt)}. Contact your provider to renew it."
         } else {
-            "This account has expired. Renew it with your provider."
+            "Your subscription has ended. Contact your provider to renew it."
         },
+        "Subscription ended",
     )
 
-    class AccountDisabled(status: String) : AppError("This account is $status. Contact your provider.")
+    class AccountDisabled(status: String) : AppError(
+        "Your provider has marked this login as $status. Contact your provider.",
+        "Login switched off",
+    )
 
-    class InvalidServer : AppError("That server address isn't valid. It should look like http://example.com:8080")
+    class InvalidServer : AppError(
+        "That server address doesn't look complete. It usually looks like tv.example.com:8080",
+        "Check the server address",
+    )
 
     class NotXtreamServer : AppError(
-        "The server answered, but not like an Xtream Codes IPTV server. Check the server address and port.",
+        "We reached that address, but it isn't a TV service. Check the server address with your provider.",
+        "Check the server address",
     )
 
-    class ServerUnreachable : AppError("Can't reach the server. Check the server address and your internet connection.")
+    class ServerNotFound : AppError(
+        "We can't find that server. Check the server address for typing mistakes, and check the internet.",
+        "Can't find the server",
+    )
 
-    class Timeout : AppError("The server took too long to answer. Try again in a moment.")
+    class ServerUnreachable : AppError(
+        "Can't connect. Check the internet and try again.",
+        "Can't connect",
+    )
 
-    class ServerError(val code: Int) : AppError("The server had a problem (error $code). Try again later.")
+    class Timeout : AppError(
+        "Your provider is taking too long to answer. Try again in a moment.",
+        "Taking too long",
+    )
 
-    class BadData : AppError("The server sent data the app couldn't read. Try again later.")
+    class ServerError(val code: Int) : AppError(
+        "Your provider's service is having problems right now. Try again later.",
+        "Provider not answering",
+    )
+
+    class BadData : AppError(
+        "Your provider sent something we couldn't read. Try again later.",
+        "Something's not right",
+    )
 
     class EmptyList(what: String) : AppError(
-        "The server sent an empty $what list, so your saved list was kept. Try again later.",
+        "Your provider sent an empty $what list just now, so we kept the one you had. Try again later.",
+        "Nothing new from your provider",
     )
 
-    class Unknown(detail: String) : AppError("Something went wrong ($detail). Try again.")
+    class Unknown : AppError("Something went wrong. Try again.", "Something's not right")
 }
 
 fun Throwable.toAppError(): AppError = when (this) {
     is AppError -> this
+    is UnknownHostException -> AppError.ServerNotFound()
     is InterruptedIOException -> AppError.Timeout()
-    is UnknownHostException, is ConnectException, is NoRouteToHostException, is SSLException ->
-        AppError.ServerUnreachable()
+    is ConnectException, is NoRouteToHostException, is SSLException -> AppError.ServerUnreachable()
     is HttpException -> when (code()) {
         401, 403 -> AppError.WrongLogin()
         else -> AppError.ServerError(code())
     }
     is SerializationException -> AppError.BadData()
     is IOException -> AppError.ServerUnreachable()
-    else -> AppError.Unknown(javaClass.simpleName)
+    else -> AppError.Unknown()
 }
 
 /** Like runCatching, but never swallows coroutine cancellation and turns failures into [AppError]. */

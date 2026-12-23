@@ -3,6 +3,7 @@ package io.github.hankhali.mytv.data.repo
 import io.github.hankhali.mytv.data.AppError
 import io.github.hankhali.mytv.data.api.AccountInfo
 import io.github.hankhali.mytv.data.api.Credentials
+import io.github.hankhali.mytv.data.api.ServerInput
 import io.github.hankhali.mytv.data.api.ServerUrl
 import io.github.hankhali.mytv.data.api.XtreamApi
 import io.github.hankhali.mytv.data.db.ProfileDao
@@ -18,6 +19,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
+import kotlin.coroutines.cancellation.CancellationException
 
 /** The selected account with its decrypted login. */
 data class ActiveProfile(val profile: ProfileEntity, val credentials: Credentials) {
@@ -66,9 +72,9 @@ class ProfileRepository(
         password: String,
         editId: Long?,
     ): SignInResult = withContext(Dispatchers.IO) {
-        val server = ServerUrl.normalize(serverInput) ?: throw AppError.InvalidServer()
+        val input = ServerUrl.parse(serverInput) ?: throw AppError.InvalidServer()
+        val (server, info) = findWorkingServer(input, username.trim(), password.trim())
         val credentials = Credentials(server, username.trim(), password.trim())
-        val info = api.authenticate(credentials)
         val now = System.currentTimeMillis()
 
         val existing = editId?.let { dao.get(it) }
@@ -98,6 +104,36 @@ class ProfileRepository(
         }
         settings.setActiveProfileId(id)
         SignInResult(id, info)
+    }
+
+    /**
+     * Tries the address as typed. When that can't connect and no port was typed, tries the ports
+     * providers usually use; when https fails, tries plain http. A wrong password, expired account
+     * or unknown host stops the search at once (another port wouldn't help).
+     */
+    private suspend fun findWorkingServer(input: ServerInput, username: String, password: String): Pair<String, AccountInfo> {
+        val candidates = buildList {
+            add(input.server)
+            if (input.server.startsWith("https://")) add(ServerUrl.asHttp(input.server))
+            if (!input.hasPort) {
+                ServerUrl.COMMON_PORTS.forEach { add(ServerUrl.withPort(ServerUrl.asHttp(input.server), it)) }
+            }
+        }.distinct()
+
+        var firstError: Throwable? = null
+        for (server in candidates) {
+            try {
+                return server to api.authenticate(Credentials(server, username, password))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (firstError == null) firstError = e
+                val worthAnotherTry = e is ConnectException || e is SocketTimeoutException ||
+                    e is SSLException || e is AppError.NotXtreamServer || e is NoRouteToHostException
+                if (!worthAnotherTry) throw e
+            }
+        }
+        throw firstError ?: AppError.ServerUnreachable()
     }
 
     suspend fun switchTo(id: Long) {

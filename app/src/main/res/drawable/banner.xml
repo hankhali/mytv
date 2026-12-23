@@ -1,38 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android TV launcher banner (320x180). -->
+<!-- Android TV launcher banner (320x180): the mytv mark and "my" + "tv" lettering. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp"
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
     <path
-        android:fillColor="#0B1220"
+        android:fillColor="#0B0E14"
         android:pathData="M0,0h320v180h-320z" />
+    <!-- Mark: coral rounded square with a white play triangle -->
     <path
-        android:fillColor="#1E3A8A"
-        android:pathData="M0,0h4v180h-4z" />
-    <!-- TV screen -->
+        android:fillColor="#FF6B4A"
+        android:pathData="M48,50 H96 A18,18 0 0 1 114,68 V112 A18,18 0 0 1 96,130 H48 A18,18 0 0 1 30,112 V68 A18,18 0 0 1 48,50 Z" />
     <path
-        android:fillColor="#00000000"
-        android:pathData="M42,56 H102 A6,6 0 0 1 108,62 V108 A6,6 0 0 1 102,114 H42 A6,6 0 0 1 36,108 V62 A6,6 0 0 1 42,56 Z"
-        android:strokeWidth="6"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineJoin="round" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M61,72 L89,90 L61,108 Z" />
+    <!-- "my" in white -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M56,128 H88"
-        android:strokeWidth="6"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round" />
-    <path
-        android:fillColor="#38BDF8"
-        android:pathData="M64,70 L86,85 L64,100 Z" />
-    <!-- "mytv" lettering -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M132,124 V84 M132,96 C132,80 154,80 154,96 V124 M154,96 C154,80 176,80 176,96 V124 M192,84 V104 C192,118 224,118 224,104 M224,84 V132 C224,146 200,146 194,138 M246,70 V114 C246,124 252,126 262,124 M238,86 H260 M272,84 L288,124 L304,84"
+        android:pathData="M132,124 V84 M132,96 C132,80 154,80 154,96 V124 M154,96 C154,80 176,80 176,96 V124 M192,84 V104 C192,118 224,118 224,104 M224,84 V132 C224,146 200,146 194,138"
         android:strokeWidth="9"
         android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- "tv" in coral -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M246,70 V114 C246,124 252,126 262,124 M238,86 H260 M272,84 L288,124 L304,84"
+        android:strokeWidth="9"
+        android:strokeColor="#FF6B4A"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

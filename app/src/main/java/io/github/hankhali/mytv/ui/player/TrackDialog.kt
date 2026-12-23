@@ -26,7 +26,8 @@ import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import io.github.hankhali.mytv.player.TrackOption
 import io.github.hankhali.mytv.ui.components.AppButton
-import io.github.hankhali.mytv.ui.components.FocusItem
+import io.github.hankhali.mytv.ui.components.ListItemCard
+import io.github.hankhali.mytv.ui.theme.Brand
 import kotlinx.coroutines.delay
 
 /** Pick an audio or subtitle track. Back closes it without changing anything. */
@@ -41,16 +42,16 @@ fun TrackDialog(
     Dialog(onDismissRequest = onDismiss) {
         val firstFocus = remember { FocusRequester() }
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(24.dp),
+            colors = SurfaceDefaults.colors(containerColor = Brand.Surface),
         ) {
-            Column(Modifier.width(440.dp).padding(24.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.width(480.dp).padding(28.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(16.dp))
                 if (options.isEmpty() && !allowOff) {
-                    Text("This stream has no other choices.", style = MaterialTheme.typography.bodyMedium)
+                    Text("This channel only has one choice.", style = MaterialTheme.typography.bodyLarge, color = Brand.TextSecondary)
                     Spacer(Modifier.height(16.dp))
-                    AppButton("Close", onDismiss, Modifier.focusRequester(firstFocus))
+                    AppButton("Close", onDismiss, Modifier.focusRequester(firstFocus), primary = true)
                 } else {
                     LazyColumn(
                         modifier = Modifier.heightIn(max = 360.dp),
@@ -59,7 +60,7 @@ fun TrackDialog(
                     ) {
                         if (allowOff) {
                             item {
-                                FocusItem(
+                                ListItemCard(
                                     onClick = { onSelect(null) },
                                     selected = options.none { it.selected },
                                     modifier = Modifier.fillMaxWidth().focusRequester(firstFocus),
@@ -69,7 +70,7 @@ fun TrackDialog(
                             }
                         }
                         itemsIndexed(options) { index, option ->
-                            FocusItem(
+                            ListItemCard(
                                 onClick = { onSelect(option) },
                                 selected = option.selected,
                                 modifier = Modifier
