@@ -10,7 +10,8 @@ import io.github.hankhali.mytv.data.db.LiveStreamEntity
 import io.github.hankhali.mytv.data.db.SyncCounts
 import io.github.hankhali.mytv.data.db.SyncStateEntity
 import io.github.hankhali.mytv.data.playlist.M3u
-import io.github.hankhali.mytv.data.playlist.M3uChannel
+import io.github.hankhali.mytv.data.playlist.FreeChannel
+import io.github.hankhali.mytv.data.playlist.FreeSources
 import io.github.hankhali.mytv.data.playlist.PlaylistApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -112,16 +113,23 @@ class LiveRepository(private val api: XtreamApi, private val playlists: Playlist
         }
     }
 
-    /** Saves a free list's channels, with categories in the order the list uses. */
-    suspend fun syncPlaylist(profileId: Long, channels: List<M3uChannel>): SyncCounts {
-        val groups = LinkedHashMap<String, Int>()
-        channels.forEach { groups.getOrPut(it.group) { groups.size + 1 } }
-        // The country this box is in goes to the top of the list.
+    /**
+     * Saves free channels. Categories: the box's own country first, then [FreeSources.PINNED_GROUPS],
+     * then A to Z. Each channel keeps all its links (one per line), best first.
+     */
+    suspend fun syncPlaylist(profileId: Long, channels: List<FreeChannel>): SyncCounts {
         val home = homeCountryNames()
-        groups.keys.firstOrNull { it.lowercase() in home }?.let { groups[it] = 0 }
+        val pinned = FreeSources.PINNED_GROUPS.map { it.lowercase() }
+        val groupNames = channels.map { it.group }.distinct().sortedWith(
+            compareBy<String>(
+                { if (it.lowercase() in home) 0 else 1 },
+                { pinned.indexOf(it.lowercase()).let { i -> if (i < 0) Int.MAX_VALUE else i } },
+                { it.lowercase() },
+            ),
+        )
         val streams = LinkedHashMap<Long, LiveStreamEntity>()
         channels.forEachIndexed { i, c ->
-            val id = M3u.idFor(c.group, c.url)
+            val id = M3u.idFor(c.group, c.name)
             if (id !in streams) {
                 streams[id] = LiveStreamEntity(
                     profileId = profileId,
@@ -134,13 +142,13 @@ class LiveRepository(private val api: XtreamApi, private val playlists: Playlist
                     added = null,
                     tvArchive = false,
                     sortOrder = i,
-                    url = c.url,
+                    url = c.links.joinToString("\n"),
                 )
             }
         }
         return dao.sync(
             profileId = profileId,
-            categories = groups.map { (name, order) -> LiveCategoryEntity(profileId, name, name, order) },
+            categories = groupNames.mapIndexed { order, name -> LiveCategoryEntity(profileId, name, name, order) },
             streams = streams.values.toList(),
         )
     }

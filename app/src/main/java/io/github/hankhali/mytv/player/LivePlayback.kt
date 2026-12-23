@@ -1,5 +1,7 @@
 package io.github.hankhali.mytv.player
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -14,6 +16,7 @@ import io.github.hankhali.mytv.data.api.EpgEntry
 import io.github.hankhali.mytv.data.api.StreamUrls
 import io.github.hankhali.mytv.data.appCatching
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
+import io.github.hankhali.mytv.data.playlist.StreamLink
 import io.github.hankhali.mytv.data.repo.ActiveProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -63,6 +66,12 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
     private var reconnects = 0
     private var stoppedInBackground = false
     private var zapJob: Job? = null
+    /** Headers sent with every stream request; changed per channel. Read on the player's loader threads. */
+    @Volatile private var requestHeaders: Map<String, String> = mapOf("User-Agent" to container.userAgent)
+    /** Free channels: every link we know, the one being tried, and whether it was retried as VLC. */
+    private var links: List<String> = emptyList()
+    private var linkIndex = 0
+    private var triedAsVlc = false
     /** A free channel that failed; hidden once the person moves on, so the cursor isn't pulled away. */
     private var pendingBroken: Pair<Long, Long>? = null
     private var epgJob: Job? = null
@@ -111,7 +120,7 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
     private suspend fun ensurePlayer(): ExoPlayer {
         _player.value?.let { return it }
         val settings = container.settings.playerSettings.first()
-        val exo = PlayerFactory.create(container.appContext, container.streamClient, container.userAgent, settings)
+        val exo = PlayerFactory.create(container.appContext, container.streamClient, { requestHeaders }, settings)
         exo.addListener(listener)
         _player.value = exo
         return exo
@@ -127,22 +136,21 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
 
         commitBroken(except = channel.streamId)
         val direct = channel.url
-        val item = if (direct != null) {
-            // A free-list channel: its own link. The player works out the format, except HLS links
-            // without ".m3u8" in them, which are rare enough to leave to the player's guess.
-            MediaItem.Builder()
-                .setUri(direct)
-                .apply { if (".m3u8" in direct.lowercase()) setMimeType(MimeTypes.APPLICATION_M3U8) }
-                .build()
+        if (direct != null) {
+            links = direct.split('\n').filter { it.isNotBlank() }
+            linkIndex = 0
+            triedAsVlc = false
+            playLink()
         } else {
-            MediaItem.Builder()
+            requestHeaders = mapOf("User-Agent" to container.userAgent)
+            val item = MediaItem.Builder()
                 .setUri(StreamUrls.live(profile.credentials, channel.streamId, extension))
                 .setMimeType(if (extension == "m3u8") MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
                 .build()
+            exo.setMediaItem(item)
+            exo.prepare()
+            exo.playWhenReady = true
         }
-        exo.setMediaItem(item)
-        exo.prepare()
-        exo.playWhenReady = true
 
         _state.update {
             it.copy(
@@ -154,6 +162,51 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
         }
         scope.launch { container.settings.setLastChannel(profile.id, channel.streamId, s.categoryId) }
         loadEpg(channel)
+    }
+
+    /** Opens the current free-channel link with the headers it needs. */
+    private fun playLink() {
+        val exo = _player.value ?: return
+        val link = links.getOrNull(linkIndex) ?: return
+        val (url, headers) = StreamLink.decode(link)
+        val agent = when {
+            triedAsVlc -> VLC_USER_AGENT
+            else -> headers["User-Agent"] ?: container.userAgent
+        }
+        requestHeaders = headers + ("User-Agent" to agent)
+        val item = MediaItem.Builder()
+            .setUri(url)
+            // The player works out the format, except HLS links without ".m3u8" in them.
+            .apply { if (".m3u8" in url.lowercase()) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            .build()
+        exo.setMediaItem(item)
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    /**
+     * A free link failed: some servers refuse apps they don't know, so a refused link is tried once
+     * more as the VLC player; then the channel's other links are tried. False when none are left.
+     */
+    private fun tryNextLink(error: PlaybackException): Boolean {
+        val http = generateSequence<Throwable>(error) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()
+        val refused = http != null && http.responseCode in 400..499 && http.responseCode != 404 && http.responseCode != 410
+        val ownAgent = StreamLink.decode(links.getOrNull(linkIndex).orEmpty()).second.containsKey("User-Agent")
+        if (refused && !triedAsVlc && !ownAgent) {
+            triedAsVlc = true
+            playLink()
+            return true
+        }
+        if (linkIndex + 1 < links.size) {
+            linkIndex++
+            triedAsVlc = false
+            _state.update { it.copy(buffering = true, error = null) }
+            playLink()
+            return true
+        }
+        return false
     }
 
     /**
@@ -211,6 +264,12 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
         val channel = _state.value.channel
         val profile = active
         if (channel?.url != null && profile != null) {
+            if (tryNextLink(error)) return
+            if (!isOnline()) {
+                // The box's internet is down, not the channel: keep it in the list.
+                _state.update { it.copy(error = "No internet connection. Check the TV box's Wi-Fi or cable, then press OK to try again.", buffering = false) }
+                return
+            }
             // Free links have no .ts/.m3u8 twin to fall back to. Hide this one so the list stays usable.
             pendingBroken = profile.id to channel.streamId
             _state.update {
@@ -240,6 +299,14 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
             delay(1_000)
             playCurrent(currentExt)
         }
+    }
+
+    /** True when Android reports a working internet connection. */
+    private fun isOnline(): Boolean {
+        val cm = container.appContext.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     private fun describe(error: PlaybackException): String {
@@ -290,6 +357,8 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
     }
 
     private companion object {
+        /** What VLC sends; many free stream servers accept it when they refuse unknown apps. */
+        const val VLC_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
         const val ZAP_DELAY_MS = 400L
         const val MAX_RECONNECTS = 3
     }

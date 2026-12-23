@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -17,10 +18,17 @@ import okhttp3.OkHttpClient
 
 object PlayerFactory {
 
+    /**
+     * [headers] is asked for the request headers (User-Agent included) every time the player
+     * opens a connection, so each channel can send what its server needs.
+     */
     @OptIn(UnstableApi::class)
-    fun create(context: Context, client: OkHttpClient, userAgent: String, settings: PlayerSettings): ExoPlayer {
+    fun create(context: Context, client: OkHttpClient, headers: () -> Map<String, String>, settings: PlayerSettings): ExoPlayer {
         // OkHttp follows http -> https redirects, which many providers use for their stream servers.
-        val dataSources = OkHttpDataSource.Factory(client).setUserAgent(userAgent)
+        // No User-Agent is set here: it comes from [headers], so it is never sent twice.
+        val dataSources = ResolvingDataSource.Factory(OkHttpDataSource.Factory(client)) { spec ->
+            spec.withAdditionalHeaders(headers())
+        }
 
         // Live MPEG-TS from IPTV providers often lacks the markers ExoPlayer expects by default.
         val extractors = DefaultExtractorsFactory().setTsExtractorFlags(

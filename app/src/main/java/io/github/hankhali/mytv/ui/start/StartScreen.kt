@@ -9,17 +9,21 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Decides where the app opens: Home when a login is in use, the list of logins when there are
- * some, the welcome screen the very first time, otherwise straight to sign-in.
+ * some but none is chosen. The very first time, the free channels are set up and Home opens
+ * straight away: nothing to read or type first.
  */
 @Composable
 fun StartScreen(onResult: (String) -> Unit) {
     val container = appContainer()
     LaunchedEffect(Unit) {
+        container.profiles.foldOldFreePacks()
         val destination = when {
             container.profiles.current() != null -> Routes.HOME
             container.profiles.profiles.first().isNotEmpty() -> Routes.PROFILES
-            !container.settings.welcomeSeen.first() -> Routes.WELCOME
-            else -> Routes.login()
+            else -> {
+                container.profiles.addFreeChannels()
+                Routes.HOME
+            }
         }
         onResult(destination)
     }

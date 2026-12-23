@@ -8,7 +8,7 @@ import io.github.hankhali.mytv.data.api.ServerUrl
 import io.github.hankhali.mytv.data.api.XtreamApi
 import io.github.hankhali.mytv.data.db.ProfileDao
 import io.github.hankhali.mytv.data.db.ProfileEntity
-import io.github.hankhali.mytv.data.playlist.FreePack
+import io.github.hankhali.mytv.data.playlist.FreeSources
 import io.github.hankhali.mytv.data.playlist.PlaylistApi
 import io.github.hankhali.mytv.data.prefs.SettingsStore
 import io.github.hankhali.mytv.data.security.CryptoManager
@@ -140,38 +140,44 @@ class ProfileRepository(
     }
 
     /**
-     * Adds a ready-made free channel list (or switches to it if it's already there), downloads
-     * its channels and makes it the active "login". Nothing to type.
+     * Makes the built-in free channels the active "login", adding it if needed. Instant: the
+     * channels download in the background when Home or Live TV opens.
      */
-    suspend fun addFreePack(pack: FreePack): Long = withContext(Dispatchers.IO) {
-        val channels = playlists.channels(pack.url)
+    suspend fun addFreeChannels(): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val existing = dao.getAll().firstOrNull { it.isPlaylist && it.server == pack.url }
-        val placeholder = crypto.encrypt("-") // free lists have no login; kept so the row reads like any other
-        val entity = ProfileEntity(
-            id = existing?.id ?: 0L,
-            name = existing?.name ?: pack.title,
-            server = pack.url,
-            usernameEnc = placeholder,
-            passwordEnc = placeholder,
-            status = null,
-            expiresAt = null,
-            maxConnections = null,
-            allowedFormats = "",
-            createdAt = existing?.createdAt ?: now,
-            lastUsedAt = now,
-            kind = ProfileEntity.KIND_PLAYLIST,
-        )
+        val existing = dao.getAll().firstOrNull { it.isPlaylist && it.server == FreeSources.ALL }
         val id = if (existing != null) {
-            dao.update(entity)
+            dao.touch(existing.id, now)
             existing.id
         } else {
-            dao.insert(entity)
+            val placeholder = crypto.encrypt("-") // no login; kept so the row reads like any other
+            dao.insert(
+                ProfileEntity(
+                    name = FreeSources.NAME,
+                    server = FreeSources.ALL,
+                    usernameEnc = placeholder,
+                    passwordEnc = placeholder,
+                    status = null,
+                    expiresAt = null,
+                    maxConnections = null,
+                    allowedFormats = "",
+                    createdAt = now,
+                    lastUsedAt = now,
+                    kind = ProfileEntity.KIND_PLAYLIST,
+                ),
+            )
         }
-        live.syncPlaylist(id, channels)
-        live.markSynced(id)
         settings.setActiveProfileId(id)
         id
+    }
+
+    /** 0.3.0 had separate free channel packs; they become the one "Free channels" entry. */
+    suspend fun foldOldFreePacks() = withContext(Dispatchers.IO) {
+        val old = dao.getAll().filter { it.isPlaylist && it.server in FreeSources.OLD_PACKS }
+        if (old.isEmpty()) return@withContext
+        val activeWasOld = settings.activeProfileId.first() in old.map { it.id }
+        old.forEach { delete(it.id) }
+        if (activeWasOld || dao.getAll().isEmpty()) addFreeChannels()
     }
 
     suspend fun switchTo(id: Long) {

@@ -2,54 +2,75 @@ package io.github.hankhali.mytv.data.playlist
 
 import io.github.hankhali.mytv.data.AppError
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Ready-made free channel lists, so nobody has to type a link with the remote.
- * mytv doesn't host any of these channels: each list is kept by its own public project and
- * downloaded fresh, so dead links are fixed there rather than in the app.
+ * The free channels mytv opens with. mytv doesn't host any of them: each list is kept by its own
+ * public project and downloaded fresh, so dead links get fixed there rather than in the app.
+ * Both lists are merged, so a channel whose link is dead in one list can still play from the other.
  */
-enum class FreePack(val title: String, val description: String, val url: String) {
-    FREE_TV(
-        "Free TV",
-        "Official free channels from TV stations worldwide, by country. About 2,000.",
-        FREE_TV_URL,
-    ),
-    LEBANON(
-        "Lebanese channels",
-        "MTV, Tele Liban, Al Mayadeen, Voice of Lebanon, NourSAT and more.",
-        "$FREE_TV_URL#group=Lebanon",
-    ),
-    ARABIC(
-        "Arabic channels",
-        "Free Arabic channels: news, kids, sport, religion and more.",
-        "https://iptv-org.github.io/iptv/languages/ara.m3u",
-    ),
-    WORLD(
-        "World channels",
-        "The biggest free list: about 10,000 channels, sorted by country. Takes longer to load.",
-        "https://iptv-org.github.io/iptv/index.country.m3u",
-    ),
-    ;
+object FreeSources {
+    /** The "address" saved for the built-in free channels login. */
+    const val ALL = "mytv-free://all"
+    const val NAME = "Free channels"
 
-    companion object {
-        fun forUrl(url: String): FreePack? = entries.firstOrNull { it.url == url }
-    }
+    /** Official broadcaster streams, checked by hand. Tried first. */
+    const val FREE_TV = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"
+    /** The largest public list, grouped by country. Adds channels and backup links. */
+    const val IPTV_ORG = "https://iptv-org.github.io/iptv/index.country.m3u"
+
+    /** Countries listed first in Live TV (after the box's own country). */
+    val PINNED_GROUPS = listOf("Lebanon")
+
+    /** Addresses used by 0.3.0's separate channel packs; those logins are folded into [ALL]. */
+    val OLD_PACKS = setOf(
+        FREE_TV,
+        "$FREE_TV#group=Lebanon",
+        "https://iptv-org.github.io/iptv/languages/ara.m3u",
+        IPTV_ORG,
+    )
 }
 
-private const val FREE_TV_URL = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"
-
-/**
- * Downloads and reads a channel list. A link ending in "#group=Name" keeps only that group
- * (the part after # is never sent to the server).
- */
+/** Downloads and reads channel lists. */
 class PlaylistApi(private val client: OkHttpClient) {
-    suspend fun channels(url: String): List<M3uChannel> = withContext(Dispatchers.IO) {
-        val onlyGroup = url.substringAfter("#group=", "").takeIf { it.isNotEmpty() }
-        val request = Request.Builder().url(url.substringBefore('#')).get().build()
+
+    /** Every channel behind [url]; for [FreeSources.ALL], the merged free lists. */
+    suspend fun channels(url: String): List<FreeChannel> = withContext(Dispatchers.IO) {
+        if (url == FreeSources.ALL) {
+            val lists = coroutineScope {
+                listOf(FreeSources.FREE_TV, FreeSources.IPTV_ORG).map { source ->
+                    async { fetchOrNull(source) }
+                }.awaitAll()
+            }.filterNotNull()
+            if (lists.isEmpty()) throw AppError.FreeListUnavailable()
+            M3u.merge(lists)
+        } else {
+            // A link ending in "#group=Name" keeps only that group (the part after # is never sent).
+            val onlyGroup = url.substringAfter("#group=", "").takeIf { it.isNotEmpty() }
+            val list = fetch(url.substringBefore('#'))
+                .filter { onlyGroup == null || it.group.equals(onlyGroup, ignoreCase = true) }
+            if (list.isEmpty()) throw AppError.FreeListUnavailable()
+            M3u.merge(listOf(list))
+        }
+    }
+
+    private fun fetchOrNull(url: String): List<M3uChannel>? = try {
+        fetch(url).takeIf { it.isNotEmpty() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun fetch(url: String): List<M3uChannel> {
+        val request = Request.Builder().url(url).get().build()
         val text = try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw AppError.FreeListUnavailable()
@@ -58,8 +79,6 @@ class PlaylistApi(private val client: OkHttpClient) {
         } catch (e: IOException) {
             throw AppError.FreeListUnavailable()
         }
-        val channels = M3u.parse(text).filter { onlyGroup == null || it.group.equals(onlyGroup, ignoreCase = true) }
-        if (channels.isEmpty()) throw AppError.FreeListUnavailable()
-        channels
+        return M3u.parse(text)
     }
 }

@@ -70,7 +70,7 @@ fun ProfilesScreen(
             Spacer(Modifier.width(40.dp)) // room for the button to grow when focused
             AppButton("Add a login", onAdd, Modifier.focusRequester(addFocus), icon = AppIcons.Plus, primary = true, big = true)
             Spacer(Modifier.width(18.dp))
-            AppButton("Free TV channels", onAddFree, icon = AppIcons.LiveTv, big = true)
+            AppButton("Free channels", onAddFree, icon = AppIcons.LiveTv, big = true)
         }
         Spacer(Modifier.height(28.dp))
 

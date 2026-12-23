@@ -50,13 +50,12 @@ fun LoginScreen(
     canCancel: Boolean,
     onCancel: () -> Unit,
     onSignedIn: () -> Unit,
-    onFreeChannels: () -> Unit,
     vm: LoginViewModel = appViewModel { c, handle ->
         LoginViewModel(c.profiles, handle.get<Long>("profileId")?.takeIf { it > 0 })
     },
 ) {
     when (val state = vm.state) {
-        is LoginState.Editing -> LoginForm(vm, state, canCancel, onCancel, onFreeChannels)
+        is LoginState.Editing -> LoginForm(vm, state, canCancel, onCancel)
         LoginState.Checking -> LoadingView("Checking your login with your provider…")
         is LoginState.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (state.detailsWrong) {
@@ -90,7 +89,6 @@ private fun LoginForm(
     state: LoginState.Editing,
     canCancel: Boolean,
     onCancel: () -> Unit,
-    onFreeChannels: () -> Unit,
 ) {
     val serverField = rememberTvFieldState()
     val userField = rememberTvFieldState()
@@ -120,12 +118,6 @@ private fun LoginForm(
                 style = MaterialTheme.typography.bodyLarge,
                 color = Brand.TextSecondary,
             )
-            if (!vm.isEditing) {
-                Spacer(Modifier.height(28.dp))
-                Text("No provider?", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(10.dp))
-                AppButton("Free TV channels", onFreeChannels, icon = AppIcons.LiveTv)
-            }
             Spacer(Modifier.weight(1f))
             KeyHint("OK", "Start typing in a box")
             Spacer(Modifier.height(10.dp))

@@ -251,7 +251,7 @@ private fun TopBar(
                     Text(accountName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
                     Text(
                         when {
-                            isFree -> "Free channels"
+                            isFree -> "No login needed"
                             expiresAt == null -> "No end date"
                             else -> "Expires on ${formatDate(expiresAt)}"
                         },

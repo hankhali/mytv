@@ -79,9 +79,13 @@ class LiveViewModel(private val container: AppContainer, savedState: SavedStateH
     private val categories: Flow<List<LiveCategoryEntity>> =
         active.filterNotNull().flatMapLatest { live.categories(it.id) }
 
-    private val categoryItems: Flow<List<CategoryItem>?> = categories.map { list ->
-        listOf(CategoryItem(ALL_CATEGORIES, "All channels")) + list.map { CategoryItem(it.categoryId, it.name) }
-    }.startWithNull()
+    /** Free channels list "All channels" last: thousands of channels from A to Z is a poor first view. */
+    private val categoryItems: Flow<List<CategoryItem>?> =
+        combine(active.filterNotNull(), categories) { profile, list ->
+            val all = CategoryItem(ALL_CATEGORIES, "All channels")
+            val items = list.map { CategoryItem(it.categoryId, it.name) }
+            if (profile.profile.isPlaylist) items + all else listOf(all) + items
+        }.startWithNull()
 
     private val channels: Flow<List<LiveStreamEntity>?> =
         combine(active.filterNotNull(), selectedCategory.filterNotNull()) { a, c -> a.id to c }
@@ -121,7 +125,9 @@ class LiveViewModel(private val container: AppContainer, savedState: SavedStateH
             // Open on the last channel watched, in the category it was watched from.
             val last = container.settings.lastChannel(profile.id).first()
             focusTarget.value = autoPlayId ?: last?.streamId
-            selectedCategory.value = autoPlayCategory ?: last?.categoryId
+            // Free channels open on a country (the viewer's own first), never on the A-Z list of everything.
+            val remembered = last?.categoryId?.takeUnless { profile.profile.isPlaylist && it == ALL_CATEGORIES }
+            selectedCategory.value = autoPlayCategory ?: remembered
             active.value = profile
 
             if (autoPlayId != null) {

@@ -11,7 +11,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.hankhali.mytv.ui.comingsoon.ComingSoonScreen
 import io.github.hankhali.mytv.ui.comingsoon.Upcoming
-import io.github.hankhali.mytv.ui.free.FreeChannelsScreen
 import io.github.hankhali.mytv.ui.home.HomeActions
 import io.github.hankhali.mytv.ui.home.HomeScreen
 import io.github.hankhali.mytv.ui.live.LiveScreen
@@ -19,19 +18,16 @@ import io.github.hankhali.mytv.ui.login.LoginScreen
 import io.github.hankhali.mytv.ui.profiles.ProfilesScreen
 import io.github.hankhali.mytv.ui.settings.SettingsScreen
 import io.github.hankhali.mytv.ui.start.StartScreen
-import io.github.hankhali.mytv.ui.welcome.WelcomeScreen
 import kotlinx.coroutines.launch
 
 object Routes {
     const val START = "start"
-    const val WELCOME = "welcome"
     const val LOGIN = "login?profileId={profileId}"
     const val PROFILES = "profiles"
     const val HOME = "home"
     const val LIVE = "live?play={play}&categoryId={categoryId}"
     const val SETTINGS = "settings"
     const val COMING_SOON = "soon/{what}"
-    const val FREE = "free"
 
     fun login(profileId: Long? = null) = if (profileId == null) "login" else "login?profileId=$profileId"
     fun live(play: Long? = null, categoryId: String = "") =
@@ -58,19 +54,6 @@ fun AppNav() {
             StartScreen(onResult = { nav.resetTo(it) })
         }
 
-        composable(Routes.WELCOME) {
-            WelcomeScreen(
-                onStart = {
-                    scope.launch { container.settings.setWelcomeSeen() }
-                    nav.navigate(Routes.login())
-                },
-                onFreeChannels = {
-                    scope.launch { container.settings.setWelcomeSeen() }
-                    nav.navigate(Routes.FREE)
-                },
-            )
-        }
-
         composable(
             Routes.LOGIN,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType; defaultValue = -1L }),
@@ -79,18 +62,18 @@ fun AppNav() {
                 canCancel = nav.previousBackStackEntry != null,
                 onCancel = { nav.popBackStack() },
                 onSignedIn = { nav.resetTo(Routes.HOME) },
-                onFreeChannels = { nav.navigate(Routes.FREE) },
             )
-        }
-
-        composable(Routes.FREE) {
-            FreeChannelsScreen(onDone = { nav.resetTo(Routes.HOME) })
         }
 
         composable(Routes.PROFILES) {
             ProfilesScreen(
                 onAdd = { nav.navigate(Routes.login()) },
-                onAddFree = { nav.navigate(Routes.FREE) },
+                onAddFree = {
+                    scope.launch {
+                        container.profiles.addFreeChannels()
+                        nav.resetTo(Routes.HOME)
+                    }
+                },
                 onSignInAgain = { id -> nav.navigate(Routes.login(id)) },
                 onSwitched = { nav.resetTo(Routes.HOME) },
             )
