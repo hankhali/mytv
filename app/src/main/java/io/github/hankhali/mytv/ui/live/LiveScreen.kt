@@ -166,7 +166,8 @@ private fun LiveBrowse(
     LaunchedEffect(channels != null, targetId, categories?.size) {
         if (initialFocusDone || channels == null || categories == null) return@LaunchedEffect
         val categoryIndex = categories.indexOfFirst { it.id == selected }.coerceAtLeast(0)
-        categoryListState.scrollToItem(categoryIndex)
+        // Keep a few rows above the selected category in view, so Favourites at the top stays visible.
+        categoryListState.scrollToItem((categoryIndex - 3).coerceAtLeast(0))
         if (channels.isEmpty()) {
             delay(80)
             initialFocusDone = runCatching { categoryFocus.requestFocus() }.isSuccess
