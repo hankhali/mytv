@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 fun MediaBrowseScreen(
     section: Section,
     onOpen: (MediaItemEntity) -> Unit,
+    onSearch: () -> Unit,
     vm: MediaBrowseViewModel = appViewModel { c, _ -> MediaBrowseViewModel(c, section) },
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -143,6 +144,8 @@ fun MediaBrowseScreen(
             Spacer(Modifier.weight(1f))
             UpdatedLabel(s.lastSync, s.refreshing)
             Spacer(Modifier.width(16.dp))
+            AppButton("Search", onSearch, icon = AppIcons.Search)
+            Spacer(Modifier.width(12.dp))
             AppButton("Refresh", vm::refreshNow, icon = AppIcons.Refresh)
         }
         Spacer(Modifier.height(14.dp))

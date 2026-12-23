@@ -1,6 +1,7 @@
 package io.github.hankhali.mytv.data.repo
 
 import io.github.hankhali.mytv.data.AppError
+import io.github.hankhali.mytv.data.SearchText
 import io.github.hankhali.mytv.data.api.MovieInfo
 import io.github.hankhali.mytv.data.api.SeriesInfo
 import io.github.hankhali.mytv.data.api.XtreamApi
@@ -261,8 +262,17 @@ class VodRepository(
     private fun yearFromName(name: String): String? =
         Regex("[(\\[]((19|20)\\d{2})[)\\]]").find(name)?.groupValues?.get(1)
 
+    /** Movies or shows whose name has every typed word, best matches first. */
+    suspend fun search(profileId: Long, section: Section, query: String, limit: Int = SEARCH_LIMIT): List<MediaItemEntity> {
+        val word = SearchText.lookupWord(query) ?: return emptyList()
+        val candidates = dao.search(profileId, section.key, SearchText.likePattern(word), SEARCH_CANDIDATES)
+        return SearchText.filter(candidates, query, limit) { it.name }
+    }
+
     companion object {
         const val RECENT_LIMIT = 300
+        const val SEARCH_LIMIT = 60
+        const val SEARCH_CANDIDATES = 2000
         const val CONTINUE_LIMIT = 20
         /** Less than this into something doesn't count as started. */
         const val MIN_RESUME_MS = 30_000L

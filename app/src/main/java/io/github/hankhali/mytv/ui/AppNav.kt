@@ -19,6 +19,7 @@ import io.github.hankhali.mytv.ui.home.HomeScreen
 import io.github.hankhali.mytv.ui.live.LiveScreen
 import io.github.hankhali.mytv.ui.login.LoginScreen
 import io.github.hankhali.mytv.ui.profiles.ProfilesScreen
+import io.github.hankhali.mytv.ui.search.SearchScreen
 import io.github.hankhali.mytv.ui.settings.SettingsScreen
 import io.github.hankhali.mytv.ui.start.StartScreen
 import io.github.hankhali.mytv.ui.vod.MediaBrowseScreen
@@ -40,6 +41,7 @@ object Routes {
     const val MOVIE = "movie/{id}"
     const val SHOW = "show/{id}"
     const val PLAY = "play/{kind}/{id}?seriesId={seriesId}&fromStart={fromStart}"
+    const val SEARCH = "search?section={section}"
 
     fun login(profileId: Long? = null) = if (profileId == null) "login" else "login?profileId=$profileId"
     fun live(play: Long? = null, categoryId: String = "") = when {
@@ -51,6 +53,8 @@ object Routes {
     fun movie(id: Long) = "movie/$id"
     fun show(id: Long) = "show/$id"
     fun playMovie(id: Long, fromStart: Boolean) = "play/${WatchProgressEntity.KIND_MOVIE}/$id?fromStart=$fromStart"
+    /** [section] null: search channels, movies and series together. */
+    fun search(section: Section? = null) = if (section == null) "search" else "search?section=${section.key}"
     fun playEpisode(seriesId: Long, episodeId: Long) = "play/${WatchProgressEntity.KIND_EPISODE}/$episodeId?seriesId=$seriesId"
 }
 
@@ -108,7 +112,7 @@ fun AppNav() {
                     onGuide = { soon(Upcoming.GUIDE) },
                     onCatchUp = { soon(Upcoming.CATCH_UP) },
                     onFavourites = { nav.navigate(Routes.live(categoryId = FAVOURITES)) },
-                    onSearch = { soon(Upcoming.SEARCH) },
+                    onSearch = { nav.navigate(Routes.search()) },
                     onSettings = { nav.navigate(Routes.SETTINGS) },
                     onAccounts = { nav.navigate(Routes.PROFILES) },
                     onWatchChannel = { id, category -> nav.navigate(Routes.live(id, category)) },
@@ -132,11 +136,11 @@ fun AppNav() {
         }
 
         composable(Routes.MOVIES) {
-            MediaBrowseScreen(Section.MOVIES, onOpen = { nav.navigate(Routes.movie(it.itemId)) })
+            MediaBrowseScreen(Section.MOVIES, onOpen = { nav.navigate(Routes.movie(it.itemId)) }, onSearch = { nav.navigate(Routes.search(Section.MOVIES)) })
         }
 
         composable(Routes.SERIES) {
-            MediaBrowseScreen(Section.SERIES, onOpen = { nav.navigate(Routes.show(it.itemId)) })
+            MediaBrowseScreen(Section.SERIES, onOpen = { nav.navigate(Routes.show(it.itemId)) }, onSearch = { nav.navigate(Routes.search(Section.SERIES)) })
         }
 
         composable(Routes.MOVIE, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
@@ -158,6 +162,17 @@ fun AppNav() {
         ) {
             // Only leave once, even if the video ends and Back is pressed at the same moment.
             VodPlayerScreen(onExit = { if (nav.currentDestination?.route == Routes.PLAY) nav.popBackStack() })
+        }
+
+        composable(
+            Routes.SEARCH,
+            arguments = listOf(navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) {
+            SearchScreen(
+                onChannel = { nav.navigate(Routes.live(it.streamId, it.categoryId ?: "")) },
+                onMovie = { nav.navigate(Routes.movie(it.itemId)) },
+                onShow = { nav.navigate(Routes.show(it.itemId)) },
+            )
         }
 
         composable(Routes.SETTINGS) {

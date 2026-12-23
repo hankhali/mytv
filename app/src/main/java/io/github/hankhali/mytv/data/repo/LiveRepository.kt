@@ -1,5 +1,6 @@
 package io.github.hankhali.mytv.data.repo
 
+import io.github.hankhali.mytv.data.SearchText
 import io.github.hankhali.mytv.data.AppError
 import io.github.hankhali.mytv.data.api.EpgEntry
 import io.github.hankhali.mytv.data.api.XtreamApi
@@ -110,6 +111,13 @@ class LiveRepository(
     private fun brokenSince() = System.currentTimeMillis() - BROKEN_HIDE_MS
 
     suspend fun channel(profileId: Long, streamId: Long): LiveStreamEntity? = dao.stream(profileId, streamId)
+
+    /** Channels whose name has every typed word, best matches first. */
+    suspend fun search(profileId: Long, query: String, limit: Int = VodRepository.SEARCH_LIMIT): List<LiveStreamEntity> {
+        val word = SearchText.lookupWord(query) ?: return emptyList()
+        val candidates = dao.search(profileId, SearchText.likePattern(word), brokenSince(), VodRepository.SEARCH_CANDIDATES)
+        return SearchText.filter(candidates, query, limit) { it.name }
+    }
 
     fun lastSync(profileId: Long): Flow<Long?> = syncDao.observe(profileId, SECTION)
 

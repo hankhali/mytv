@@ -22,6 +22,10 @@ abstract class MediaDao {
     @Query("SELECT * FROM media_items WHERE profileId = :profileId AND section = :section AND added IS NOT NULL ORDER BY added DESC LIMIT :limit")
     abstract fun observeRecent(profileId: Long, section: String, limit: Int): Flow<List<MediaItemEntity>>
 
+    /** Names containing [pattern] (a LIKE pattern, escaped with '\\'), newest first. */
+    @Query("SELECT * FROM media_items WHERE profileId = :profileId AND section = :section AND name LIKE :pattern ESCAPE '\\' ORDER BY added IS NULL, added DESC, sortOrder LIMIT :limit")
+    abstract suspend fun search(profileId: Long, section: String, pattern: String, limit: Int): List<MediaItemEntity>
+
     @Query("SELECT * FROM media_items WHERE profileId = :profileId AND section = :section AND itemId IN (:ids)")
     abstract fun observeByIds(profileId: Long, section: String, ids: List<Long>): Flow<List<MediaItemEntity>>
 
