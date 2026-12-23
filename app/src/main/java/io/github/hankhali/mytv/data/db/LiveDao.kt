@@ -25,6 +25,12 @@ abstract class LiveDao {
     @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND streamId NOT IN (SELECT streamId FROM broken_streams WHERE profileId = :profileId AND failedAt > :since) ORDER BY sortOrder")
     abstract suspend fun allStreams(profileId: Long, since: Long): List<LiveStreamEntity>
 
+    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND streamId IN (:ids)")
+    abstract fun observeStreamsByIds(profileId: Long, ids: List<Long>): Flow<List<LiveStreamEntity>>
+
+    @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND streamId IN (:ids)")
+    abstract suspend fun streamsByIds(profileId: Long, ids: List<Long>): List<LiveStreamEntity>
+
     @Query("SELECT * FROM live_streams WHERE profileId = :profileId AND streamId = :streamId")
     abstract suspend fun stream(profileId: Long, streamId: Long): LiveStreamEntity?
 

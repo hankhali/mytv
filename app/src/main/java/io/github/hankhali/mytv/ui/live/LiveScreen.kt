@@ -1,5 +1,7 @@
 package io.github.hankhali.mytv.ui.live
 
+import android.widget.Toast
+import io.github.hankhali.mytv.data.repo.FAVOURITES
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,7 +103,8 @@ fun LiveScreen(vm: LiveViewModel = appViewModel { c, handle -> LiveViewModel(c, 
 
     val categories = state.categories
     val channels = state.channels
-    val hasData = (categories?.size ?: 0) > 1 || !channels.isNullOrEmpty()
+    // Favourites and "All channels" are always listed, so real data means more than those two.
+    val hasData = (categories?.size ?: 0) > 2 || !channels.isNullOrEmpty()
     val error = state.refreshError
 
     when {
@@ -147,6 +150,13 @@ private fun LiveBrowse(
     val channelFocus = remember { FocusRequester() }
     var initialFocusDone by remember { mutableStateOf(false) }
     val playingId = playback.channel?.streamId
+    val context = LocalContext.current
+    val toggleFavourite: (LiveStreamEntity) -> Unit = { stream ->
+        vm.toggleFavourite(stream) { added ->
+            val text = if (added) "${stream.name} added to Favourites" else "${stream.name} removed from Favourites"
+            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        }
+    }
     val targetId = channels?.let { list ->
         val wanted = playingId ?: state.focusTargetId
         list.firstOrNull { it.streamId == wanted }?.streamId ?: list.firstOrNull()?.streamId
@@ -232,6 +242,13 @@ private fun LiveBrowse(
                 ColumnTitle(categories?.firstOrNull { it.id == selected }?.name ?: "Channels")
                 when {
                     channels == null -> SkeletonList(rows = 6, rowHeight = 64)
+                    channels.isEmpty() && selected == FAVOURITES -> EmptyState(
+                        icon = AppIcons.Heart,
+                        title = "No favourites yet",
+                        message = "Go to any channel and hold OK for a second. It will show up here, " +
+                            "and you can hold OK again to take it off.",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     channels.isEmpty() -> EmptyState(
                         icon = AppIcons.LiveTv,
                         title = "Nothing here",
@@ -253,6 +270,8 @@ private fun LiveBrowse(
                                 number = channelNumber(stream, index),
                                 now = nowOn[stream.streamId],
                                 playing = stream.streamId == playingId,
+                                favourite = stream.streamId in state.favouriteIds,
+                                onLongClick = { toggleFavourite(stream) },
                                 onClick = {
                                     if (vm.playback.isPlaying(stream.streamId)) onFullscreen() else vm.play(stream)
                                 },
@@ -279,6 +298,7 @@ private fun LiveBrowse(
                     } else {
                         KeyHint("OK", "Full screen")
                     }
+                    KeyHint("HOLD OK", "Add to or remove from Favourites")
                     KeyHint("BACK", "Back to Home")
                 }
             }
@@ -313,12 +333,19 @@ private fun ChannelRow(
     number: String,
     now: EpgEntry?,
     playing: Boolean,
+    favourite: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
     val time = rememberNow()
     var focused by remember { mutableStateOf(false) }
-    ListItemCard(onClick = onClick, selected = playing, modifier = modifier.onFocusChanged { focused = it.hasFocus }) {
+    ListItemCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = playing,
+        modifier = modifier.onFocusChanged { focused = it.hasFocus },
+    ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 number,
@@ -338,6 +365,15 @@ private fun ChannelRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (favourite) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            AppIcons.HeartFilled,
+                            contentDescription = "In Favourites",
+                            tint = if (focused) Brand.OnAccent else Brand.Accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                     if (playing) {
                         Spacer(Modifier.width(8.dp))
                         Icon(

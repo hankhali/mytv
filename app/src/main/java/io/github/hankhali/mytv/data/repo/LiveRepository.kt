@@ -5,6 +5,8 @@ import io.github.hankhali.mytv.data.api.EpgEntry
 import io.github.hankhali.mytv.data.api.XtreamApi
 import io.github.hankhali.mytv.data.db.BrokenStreamEntity
 import io.github.hankhali.mytv.data.db.CacheDatabase
+import io.github.hankhali.mytv.data.db.FavouriteDao
+import io.github.hankhali.mytv.data.db.FavouriteEntity
 import io.github.hankhali.mytv.data.db.LiveCategoryEntity
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
 import io.github.hankhali.mytv.data.db.SyncCounts
@@ -14,7 +16,11 @@ import io.github.hankhali.mytv.data.playlist.FreeChannel
 import io.github.hankhali.mytv.data.playlist.FreeSources
 import io.github.hankhali.mytv.data.playlist.PlaylistApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,11 +29,20 @@ import java.util.concurrent.ConcurrentHashMap
 /** Category id that stands for "every channel". */
 const val ALL_CATEGORIES = "__all__"
 
+/** Category id that stands for "the channels I saved to Favourites". */
+const val FAVOURITES = "__favourites__"
+
 /**
  * Live TV data. Screens read the cache (fast) while [refresh] fetches from the server in the
  * background; the cache is never treated as final.
  */
-class LiveRepository(private val api: XtreamApi, private val playlists: PlaylistApi, db: CacheDatabase) {
+@OptIn(ExperimentalCoroutinesApi::class)
+class LiveRepository(
+    private val api: XtreamApi,
+    private val playlists: PlaylistApi,
+    db: CacheDatabase,
+    private val favourites: FavouriteDao,
+) {
     private val dao = db.liveDao()
     private val syncDao = db.syncDao()
     private val refreshLock = Mutex()
@@ -36,18 +51,54 @@ class LiveRepository(private val api: XtreamApi, private val playlists: Playlist
     fun categories(profileId: Long): Flow<List<LiveCategoryEntity>> = dao.observeCategories(profileId)
 
     fun channels(profileId: Long, categoryId: String): Flow<List<LiveStreamEntity>> =
-        if (categoryId == ALL_CATEGORIES) {
+        if (categoryId == FAVOURITES) {
+            // Saved channels are shown even if they failed recently: the viewer picked them on purpose.
+            favourites.observeIds(profileId, FavouriteEntity.KIND_LIVE).flatMapLatest { ids ->
+                if (ids.isEmpty()) {
+                    flowOf(emptyList())
+                } else {
+                    dao.observeStreamsByIds(profileId, ids).map { inOrder(it, ids) }
+                }
+            }
+        } else if (categoryId == ALL_CATEGORIES) {
             dao.observeAllStreams(profileId, brokenSince())
         } else {
             dao.observeStreams(profileId, categoryId, brokenSince())
         }
 
     suspend fun channelsOnce(profileId: Long, categoryId: String): List<LiveStreamEntity> =
-        if (categoryId == ALL_CATEGORIES) {
+        if (categoryId == FAVOURITES) {
+            val ids = favourites.ids(profileId, FavouriteEntity.KIND_LIVE)
+            if (ids.isEmpty()) emptyList() else inOrder(dao.streamsByIds(profileId, ids), ids)
+        } else if (categoryId == ALL_CATEGORIES) {
             dao.allStreams(profileId, brokenSince())
         } else {
             dao.streams(profileId, categoryId, brokenSince())
         }
+
+    /** Ids of the channels saved to Favourites. */
+    fun favouriteIds(profileId: Long): Flow<Set<Long>> =
+        favourites.observeIds(profileId, FavouriteEntity.KIND_LIVE).map { it.toSet() }
+
+    /** Adds the channel to Favourites, or removes it if it was there. Returns true when it was added. */
+    suspend fun toggleFavourite(profileId: Long, streamId: Long): Boolean {
+        val kind = FavouriteEntity.KIND_LIVE
+        return if (favourites.count(profileId, kind, streamId) > 0) {
+            favourites.delete(profileId, kind, streamId)
+            false
+        } else {
+            favourites.insert(FavouriteEntity(profileId, kind, streamId, System.currentTimeMillis()))
+            true
+        }
+    }
+
+    /** The login was removed: forget its Favourites too. */
+    suspend fun forgetFavourites(profileId: Long) = favourites.deleteProfile(profileId)
+
+    private fun inOrder(streams: List<LiveStreamEntity>, ids: List<Long>): List<LiveStreamEntity> {
+        val byId = streams.associateBy { it.streamId }
+        return ids.mapNotNull { byId[it] }
+    }
 
     /** A free-list channel that didn't play: hide it for a few days (free links often die). */
     suspend fun markBroken(profileId: Long, streamId: Long) =

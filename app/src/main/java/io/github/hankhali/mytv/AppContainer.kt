@@ -55,6 +55,6 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(appContext)
     val crypto = CryptoManager()
     val playlists = PlaylistApi(apiClient)
-    val live = LiveRepository(api, playlists, cacheDb)
+    val live = LiveRepository(api, playlists, cacheDb, userDb.favouriteDao())
     val profiles = ProfileRepository(userDb.profileDao(), crypto, settings, api, playlists, live)
 }

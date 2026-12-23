@@ -9,6 +9,7 @@ import io.github.hankhali.mytv.data.appCatching
 import io.github.hankhali.mytv.data.db.LiveCategoryEntity
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
 import io.github.hankhali.mytv.data.repo.ALL_CATEGORIES
+import io.github.hankhali.mytv.data.repo.FAVOURITES
 import io.github.hankhali.mytv.data.repo.ActiveProfile
 import io.github.hankhali.mytv.player.LivePlayback
 import io.github.hankhali.mytv.player.TrackOption
@@ -46,6 +47,8 @@ data class LiveUiState(
     val refreshError: String? = null,
     /** The channel that should get the cursor when the screen opens (the last one watched). */
     val focusTargetId: Long? = null,
+    /** Channels saved to Favourites, to mark them with a heart. */
+    val favouriteIds: Set<Long> = emptySet(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,13 +82,20 @@ class LiveViewModel(private val container: AppContainer, savedState: SavedStateH
     private val categories: Flow<List<LiveCategoryEntity>> =
         active.filterNotNull().flatMapLatest { live.categories(it.id) }
 
-    /** Free channels list "All channels" last: thousands of channels from A to Z is a poor first view. */
+    /**
+     * Favourites always come first. Free channels list "All channels" last: thousands of channels
+     * from A to Z is a poor first view.
+     */
     private val categoryItems: Flow<List<CategoryItem>?> =
         combine(active.filterNotNull(), categories) { profile, list ->
+            val favourites = CategoryItem(FAVOURITES, "Favourites")
             val all = CategoryItem(ALL_CATEGORIES, "All channels")
             val items = list.map { CategoryItem(it.categoryId, it.name) }
-            if (profile.profile.isPlaylist) items + all else listOf(all) + items
+            listOf(favourites) + if (profile.profile.isPlaylist) items + all else listOf(all) + items
         }.startWithNull()
+
+    private val favouriteIds: Flow<Set<Long>> =
+        active.filterNotNull().flatMapLatest { live.favouriteIds(it.id) }.onStart { emit(emptySet()) }
 
     private val channels: Flow<List<LiveStreamEntity>?> =
         combine(active.filterNotNull(), selectedCategory.filterNotNull()) { a, c -> a.id to c }
@@ -102,8 +112,8 @@ class LiveViewModel(private val container: AppContainer, savedState: SavedStateH
             lastSync,
             refreshing,
             refreshError,
-            focusTarget,
-        ) { (cats, chans, selected), sync, r, e, target ->
+            combine(focusTarget, favouriteIds) { t, f -> t to f },
+        ) { (cats, chans, selected), sync, r, e, (target, favs) ->
             LiveUiState(
                 categories = cats,
                 selectedCategoryId = selected,
@@ -112,6 +122,7 @@ class LiveViewModel(private val container: AppContainer, savedState: SavedStateH
                 refreshing = r,
                 refreshError = e,
                 focusTargetId = target,
+                favouriteIds = favs,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LiveUiState())
 
@@ -157,11 +168,18 @@ class LiveViewModel(private val container: AppContainer, savedState: SavedStateH
             }
             return
         }
-        val missing = current != null && current != ALL_CATEGORIES && list.none { it.categoryId == current }
+        val missing = current != null && current != ALL_CATEGORIES && current != FAVOURITES &&
+            list.none { it.categoryId == current }
         if (current == null || missing || (current == ALL_CATEGORIES && autoSelectedAll)) {
             selectedCategory.value = list.first().categoryId
             autoSelectedAll = false
         }
+    }
+
+    /** Adds or removes the channel from Favourites; [onDone] gets true when it was added. */
+    fun toggleFavourite(stream: LiveStreamEntity, onDone: (Boolean) -> Unit) {
+        val profile = active.value ?: return
+        viewModelScope.launch { onDone(live.toggleFavourite(profile.id, stream.streamId)) }
     }
 
     fun selectCategory(id: String) {

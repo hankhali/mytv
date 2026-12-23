@@ -9,6 +9,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import io.github.hankhali.mytv.data.repo.FAVOURITES
 import io.github.hankhali.mytv.ui.comingsoon.ComingSoonScreen
 import io.github.hankhali.mytv.ui.comingsoon.Upcoming
 import io.github.hankhali.mytv.ui.home.HomeActions
@@ -30,8 +31,11 @@ object Routes {
     const val COMING_SOON = "soon/{what}"
 
     fun login(profileId: Long? = null) = if (profileId == null) "login" else "login?profileId=$profileId"
-    fun live(play: Long? = null, categoryId: String = "") =
-        if (play == null) "live" else "live?play=$play&categoryId=${Uri.encode(categoryId)}"
+    fun live(play: Long? = null, categoryId: String = "") = when {
+        play != null -> "live?play=$play&categoryId=${Uri.encode(categoryId)}"
+        categoryId.isNotEmpty() -> "live?categoryId=${Uri.encode(categoryId)}"
+        else -> "live"
+    }
     fun comingSoon(what: Upcoming) = "soon/${what.name}"
 }
 
@@ -88,7 +92,7 @@ fun AppNav() {
                     onSeries = { soon(Upcoming.SERIES) },
                     onGuide = { soon(Upcoming.GUIDE) },
                     onCatchUp = { soon(Upcoming.CATCH_UP) },
-                    onFavourites = { soon(Upcoming.FAVOURITES) },
+                    onFavourites = { nav.navigate(Routes.live(categoryId = FAVOURITES)) },
                     onSearch = { soon(Upcoming.SEARCH) },
                     onSettings = { nav.navigate(Routes.SETTINGS) },
                     onAccounts = { nav.navigate(Routes.PROFILES) },

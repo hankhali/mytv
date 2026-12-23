@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -101,29 +102,57 @@ private fun LoginForm(
         // Left: what this is, in plain words.
         Column(
             Modifier
-                .width(340.dp)
+                .width(400.dp)
                 .fillMaxHeight()
                 .background(Brush.verticalGradient(listOf(Brand.Surface, Brand.Background)))
                 .padding(horizontal = 40.dp, vertical = 44.dp),
         ) {
+            val phoneAddress = vm.phoneAddress
             Logo(markSize = 44.dp)
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(if (phoneAddress != null) 24.dp else 36.dp))
             Text(
                 if (vm.isEditing) "Sign in again" else "Sign in with your provider login",
-                style = MaterialTheme.typography.headlineLarge,
+                style = if (phoneAddress != null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                "Use the details your TV provider sent you, usually by email or WhatsApp. You only need to do this once.",
+                if (phoneAddress != null) {
+                    "Use the details your TV provider sent you. You only need to do this once."
+                } else {
+                    "Use the details your TV provider sent you, usually by email or WhatsApp. You only need to do this once."
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = Brand.TextSecondary,
             )
             Spacer(Modifier.weight(1f))
-            KeyHint("OK", "Start typing in a box")
-            Spacer(Modifier.height(10.dp))
-            KeyHint("▲ ▼", "Move between boxes")
-            Spacer(Modifier.height(10.dp))
-            KeyHint("BACK", "Close the keyboard")
+            if (phoneAddress != null) {
+                // Typing with the remote is slow: offer the phone.
+                Column(
+                    Modifier
+                        .background(Brand.SurfaceHigh, RoundedCornerShape(16.dp))
+                        .padding(18.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(AppIcons.Wifi, contentDescription = null, tint = Brand.AccentBright, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Easier: use your phone", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "On a phone on the same Wi-Fi, open the internet browser and type:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Brand.TextSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(phoneAddress, style = MaterialTheme.typography.titleMedium, color = Brand.AccentBright, maxLines = 1, softWrap = false)
+                }
+            } else {
+                KeyHint("OK", "Start typing in a box")
+                Spacer(Modifier.height(10.dp))
+                KeyHint("▲ ▼", "Move between boxes")
+                Spacer(Modifier.height(10.dp))
+                KeyHint("BACK", "Close the keyboard")
+            }
         }
 
         // Right: the form. It scrolls, and shrinks above the keyboard so the box being typed in stays visible.

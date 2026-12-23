@@ -33,6 +33,22 @@ data class ProfileEntity(
     }
 }
 
+/**
+ * Something the user saved to Favourites. [kind] is [KIND_LIVE] for now (movies and series later);
+ * [itemId] is the provider's stream id, which stays the same when the lists are refreshed.
+ */
+@Entity(tableName = "favourites", primaryKeys = ["profileId", "kind", "itemId"])
+data class FavouriteEntity(
+    val profileId: Long,
+    val kind: String,
+    val itemId: Long,
+    val addedAt: Long,
+) {
+    companion object {
+        const val KIND_LIVE = "live"
+    }
+}
+
 // ---- Cache database: copies of provider data. Only there so screens open fast. ----
 
 @Entity(tableName = "live_categories", primaryKeys = ["profileId", "categoryId"])

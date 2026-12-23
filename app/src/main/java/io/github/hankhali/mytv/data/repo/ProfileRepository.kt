@@ -188,6 +188,7 @@ class ProfileRepository(
     suspend fun delete(id: Long) {
         dao.delete(id)
         live.clearProfile(id)
+        live.forgetFavourites(id)
         settings.clearProfile(id)
         if (settings.activeProfileId.first() == id) {
             settings.setActiveProfileId(dao.getAll().firstOrNull()?.id)

@@ -9,7 +9,9 @@ import io.github.hankhali.mytv.data.AppError
 import io.github.hankhali.mytv.data.api.ServerUrl
 import io.github.hankhali.mytv.data.appCatching
 import io.github.hankhali.mytv.data.repo.ProfileRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LoginField { SERVER, USERNAME, PASSWORD }
 
@@ -44,7 +46,23 @@ class LoginViewModel(private val profiles: ProfileRepository, private val editId
             return fixed.takeIf { it != typed }
         }
 
+    /** What to type on a phone to fill in the login there, or null when it isn't available. */
+    var phoneAddress by mutableStateOf<String?>(null)
+        private set
+    @Volatile private var phone: PhoneSignIn? = null
+    @Volatile private var cleared = false
+
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val started = PhoneSignIn.start() ?: return@launch
+            phone = started
+            if (cleared) {
+                started.close()
+                return@launch
+            }
+            withContext(Dispatchers.Main) { phoneAddress = started.address }
+            started.serve { login -> viewModelScope.launch(Dispatchers.Main) { fromPhone(login) } }
+        }
         if (editId != null) {
             viewModelScope.launch {
                 val profile = profiles.get(editId) ?: return@launch
@@ -90,6 +108,24 @@ class LoginViewModel(private val profiles: ProfileRepository, private val editId
                     state = LoginState.Failed(error.title, error.message ?: "Something went wrong. Try again.", detailsWrong, focus)
                 }
         }
+    }
+
+    /** The phone sent a login: fill the boxes with it and check it, as if Sign in was pressed. */
+    private fun fromPhone(login: PhoneLogin) {
+        if (state == LoginState.Checking || state == LoginState.Success) return
+        server = ""
+        username = ""
+        password = ""
+        onServerChange(login.server)
+        if (login.username.isNotEmpty()) username = login.username
+        if (login.password.isNotEmpty()) password = login.password
+        if (login.name.isNotEmpty()) name = login.name
+        submit()
+    }
+
+    override fun onCleared() {
+        cleared = true
+        phone?.close()
     }
 
     fun backToEditing(focus: LoginField? = null) {

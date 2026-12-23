@@ -11,20 +11,31 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * What the user created (accounts; later favourites and watch progress).
  * Schema changes here always get a proper migration so nothing is lost on update.
  */
-@Database(entities = [ProfileEntity::class], version = 2, exportSchema = true)
+@Database(entities = [ProfileEntity::class, FavouriteEntity::class], version = 3, exportSchema = true)
 abstract class UserDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
+    abstract fun favouriteDao(): FavouriteDao
 
     companion object {
         fun build(context: Context): UserDatabase =
             Room.databaseBuilder(context, UserDatabase::class.java, "mytv-user.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         /** 0.3.0: logins can be a free channel list instead of a provider. */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE profiles ADD COLUMN kind TEXT NOT NULL DEFAULT 'xtream'")
+            }
+        }
+
+        /** 0.5.0: Favourites. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favourites` (`profileId` INTEGER NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`itemId` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `kind`, `itemId`))",
+                )
             }
         }
     }
