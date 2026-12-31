@@ -1,5 +1,6 @@
 package io.github.hankhali.mytv.data
 
+import io.github.hankhali.mytv.data.api.NotDataException
 import io.github.hankhali.mytv.util.formatDate
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
@@ -65,8 +66,14 @@ sealed class AppError(message: String, val title: String) : Exception(message) {
         "Provider not answering",
     )
 
-    class BadData : AppError(
-        "Your provider sent something we couldn't read. Try again later.",
+    /** [shown] is the title or text of what came back instead of data, when there was any. */
+    class BadData(shown: String? = null) : AppError(
+        if (shown == null) {
+            "Your provider sent something we couldn't read. Try again later."
+        } else {
+            "Your provider's address sent back a page instead of your channels: \"$shown\". " +
+                "Usually this means your internet is blocking it, or your provider has moved to a new address."
+        },
         "Something's not right",
     )
 
@@ -97,6 +104,7 @@ fun Throwable.toAppError(): AppError = when (this) {
         401, 403 -> AppError.WrongLogin()
         else -> AppError.ServerError(code())
     }
+    is NotDataException -> AppError.BadData(shown)
     is SerializationException -> AppError.BadData()
     is IOException -> AppError.ServerUnreachable()
     else -> AppError.Unknown()

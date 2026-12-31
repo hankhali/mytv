@@ -225,8 +225,23 @@ class XtreamApi(private val service: XtreamService, private val json: Json) {
         params.putAll(extra)
         // A new value on every request, so no proxy or CDN in front of the provider can answer from its cache.
         params["_"] = System.currentTimeMillis().toString()
-        val text = service.get("${c.server}/player_api.php", params).use { it.string() }
-        parseLenient(text)
+        val url = "${c.server}/player_api.php"
+        // Some providers only answer apps they recognise. When one sends a page or a refusal instead of
+        // data, try the other common player names and keep the first one that gets real data.
+        var first: Exception? = null
+        for (agent in UserAgents.tryOrder()) {
+            try {
+                val parsed = parseLenient(service.get(agent, url, params).use { it.string() })
+                UserAgents.use(agent)
+                return@withContext parsed
+            } catch (e: SerializationException) {
+                if (first == null) first = e
+            } catch (e: HttpException) {
+                if (e.code() !in REFUSED) throw e
+                if (first == null) first = e
+            }
+        }
+        throw first!!
     }
 
     /** Parses JSON, tolerating a BOM and PHP warnings printed before or after the real data. */
@@ -238,12 +253,21 @@ class XtreamApi(private val service: XtreamService, private val json: Json) {
         } catch (e: SerializationException) {
             val start = trimmed.indexOfFirst { it == '{' || it == '[' }
             val end = trimmed.indexOfLast { it == '}' || it == ']' }
-            if (start < 0 || end <= start) throw e
-            json.parseToJsonElement(trimmed.substring(start, end + 1))
+            if (start < 0 || end <= start) throw NotDataException.from(trimmed)
+            try {
+                json.parseToJsonElement(trimmed.substring(start, end + 1))
+            } catch (_: SerializationException) {
+                throw NotDataException.from(trimmed)
+            }
         }
     }
 
     private fun parseEpgDate(value: String?): Long? = value?.let {
         runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull()
+    }
+
+    private companion object {
+        /** Answers a provider gives apps it doesn't accept (or that a bot filter in front of it gives). */
+        val REFUSED = setOf(400, 401, 403, 405, 406, 451, 503)
     }
 }

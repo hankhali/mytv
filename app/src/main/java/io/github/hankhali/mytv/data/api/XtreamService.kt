@@ -2,6 +2,7 @@ package io.github.hankhali.mytv.data.api
 
 import okhttp3.ResponseBody
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.QueryMap
 import retrofit2.http.Url
 
@@ -9,5 +10,9 @@ import retrofit2.http.Url
 @JvmSuppressWildcards
 interface XtreamService {
     @GET
-    suspend fun get(@Url url: String, @QueryMap params: Map<String, String>): ResponseBody
+    suspend fun get(
+        @Header("User-Agent") userAgent: String,
+        @Url url: String,
+        @QueryMap params: Map<String, String>,
+    ): ResponseBody
 }

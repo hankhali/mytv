@@ -13,6 +13,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.hankhali.mytv.AppContainer
 import io.github.hankhali.mytv.data.api.EpgEntry
+import io.github.hankhali.mytv.data.api.UserAgents
 import io.github.hankhali.mytv.data.api.StreamUrls
 import io.github.hankhali.mytv.data.appCatching
 import io.github.hankhali.mytv.data.db.LiveStreamEntity
@@ -72,6 +73,11 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
     private var links: List<String> = emptyList()
     private var linkIndex = 0
     private var triedAsVlc = false
+
+    /** For a provider channel that was refused: the player name being tried, and the ones already tried. */
+    private var streamAgent: String? = null
+    private var agentsTriedFor: Long? = null
+    private val agentsTried = mutableSetOf<String>()
     /** A free channel that failed; hidden once the person moves on, so the cursor isn't pulled away. */
     private var pendingBroken: Pair<Long, Long>? = null
     private var epgJob: Job? = null
@@ -88,6 +94,8 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
                 if (playing?.url != null && profile != null) {
                     scope.launch { appCatching { container.live.markWorking(profile.id, playing.streamId) } }
                 }
+                // Another player name got through where mytv's own was refused: keep using it.
+                if (playing?.url == null) streamAgent?.let(UserAgents::use)
             }
             // A live stream should never end; when it does the server dropped us, so reconnect.
             if (playbackState == Player.STATE_ENDED) reconnect()
@@ -142,7 +150,12 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
             triedAsVlc = false
             playLink()
         } else {
-            requestHeaders = mapOf("User-Agent" to container.userAgent)
+            if (agentsTriedFor != channel.streamId) {
+                agentsTriedFor = channel.streamId
+                agentsTried.clear()
+                streamAgent = null
+            }
+            requestHeaders = mapOf("User-Agent" to (streamAgent ?: container.userAgent))
             val item = MediaItem.Builder()
                 .setUri(StreamUrls.live(profile.credentials, channel.streamId, extension))
                 .setMimeType(if (extension == "m3u8") MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
@@ -286,6 +299,16 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
             playCurrent(if (currentExt == "m3u8") "ts" else "m3u8")
             return
         }
+        if (looksRefused(error)) {
+            // Some providers only serve apps they recognise. Try the other common player names.
+            agentsTried += streamAgent ?: container.userAgent
+            val next = UserAgents.candidates().firstOrNull { it !in agentsTried }
+            if (next != null) {
+                streamAgent = next
+                playCurrent(currentExt)
+                return
+            }
+        }
         _state.update { it.copy(error = describe(error), buffering = false) }
     }
 
@@ -309,6 +332,17 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
+    /** A refusal, or an answer that isn't video (often a web page): what a provider gives apps it won't serve. */
+    private fun looksRefused(error: PlaybackException): Boolean {
+        val http = generateSequence<Throwable>(error) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()
+        return when {
+            http != null -> http.responseCode in setOf(400, 401, 403, 405, 406, 451, 503)
+            else -> error.errorCode in 1000..1999 || error.errorCode in 3000..3999
+        }
+    }
+
     private fun describe(error: PlaybackException): String {
         val http = generateSequence<Throwable>(error) { it.cause }
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
@@ -322,6 +356,9 @@ class LivePlayback(private val container: AppContainer, private val scope: Corou
             http != null -> "Your provider's service is having problems with this channel. Try again later."
             error.errorCode in 2000..2999 -> "Lost the connection. Check the internet and try again."
             error.errorCode in 4000..4999 -> "This channel uses a picture format this TV box can't play."
+            error.errorCode in 3000..3999 ->
+                "Your provider sent back something that isn't video. Usually this means your internet is blocking " +
+                    "your provider, or your provider has moved to a new address. Ask your provider."
             else -> "This channel won't play right now. Try again, or pick another channel."
         }
     }

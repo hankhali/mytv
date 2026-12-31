@@ -18,7 +18,10 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+PORT = int(ARGS[0]) if ARGS else 8080
+# --block-mytv: act like a provider that only serves apps it recognises, and send mytv's own name a web page.
+BLOCK_MYTV = "--block-mytv" in sys.argv
 USER, PASSWORD = "demo", "demo123"
 
 TEST_STREAMS = [
@@ -189,6 +192,15 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         host = self.headers.get("Host", f"10.0.2.2:{PORT}")
+
+        if BLOCK_MYTV and self.headers.get("User-Agent", "").startswith("mytv/") and not url.path.startswith("/logo/"):
+            body = b"<html><head><title>Access Denied</title></head><body>Unsupported player</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if url.path.startswith("/logo/"):
             try:

@@ -3,6 +3,7 @@ package io.github.hankhali.mytv
 import android.content.Context
 import android.os.Build
 import io.github.hankhali.mytv.data.api.NoCacheInterceptor
+import io.github.hankhali.mytv.data.api.UserAgents
 import io.github.hankhali.mytv.data.api.XtreamApi
 import io.github.hankhali.mytv.data.api.XtreamService
 import io.github.hankhali.mytv.data.db.CacheDatabase
@@ -21,7 +22,13 @@ import java.util.concurrent.TimeUnit
 /** Creates the app's shared objects once. Screens get them through [io.github.hankhali.mytv.ui.appViewModel]. */
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
-    val userAgent = "mytv/${BuildConfig.VERSION_NAME} (Linux; Android ${Build.VERSION.RELEASE})"
+
+    init {
+        UserAgents.init(appContext, "mytv/${BuildConfig.VERSION_NAME} (Linux; Android ${Build.VERSION.RELEASE})")
+    }
+
+    /** The name sent to the provider: mytv's own, or the one [UserAgents] found the provider accepts. */
+    val userAgent: String get() = UserAgents.current
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -33,7 +40,7 @@ class AppContainer(context: Context) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .addInterceptor(NoCacheInterceptor(userAgent))
+        .addInterceptor(NoCacheInterceptor())
         .build()
 
     /** For video streams. Shares the connection pool but not the API headers. */
